@@ -24,24 +24,22 @@ export function ListingCard({ listing: l }: { listing: Listing }) {
   const c = categoryOf(l.category);
   const flow = flowOf(l);
   return (
-    <Link href={`/properties/${l.id}`} className="card-lift group flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
+    <Link href={`/properties/${l.id}`} className="lux-card group flex flex-col overflow-hidden rounded-2xl bg-card shadow-[0_1px_0_rgba(12,11,9,0.04),0_18px_40px_-32px_rgba(12,11,9,0.45)] ring-1 ring-border hover:ring-gold/50">
       <div className="relative aspect-[4/3] overflow-hidden bg-ink">
-        <Photo src={l.image} category={l.category} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        <span className="absolute left-3 top-3 rounded-full bg-ink/85 px-3 py-1 text-[0.7rem] font-semibold tracking-wide text-gold-light backdrop-blur">{c.label}</span>
-        {l.status !== 'Available' && <span className="absolute right-3 top-3"><StatusPill status={l.status} /></span>}
+        <Photo src={l.image} category={l.category} className="h-full w-full object-cover" />
+        <div className="img-shade absolute inset-0" />
+        <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-gold-light">{c.label}</span>
+        <span className="absolute right-4 top-4">{l.status !== 'Available' ? <StatusPill status={l.status} /> : <span className="glass rounded-full px-3 py-1 text-[0.62rem] uppercase tracking-[0.14em] text-white/90">{flow === 'sale' ? 'Plans available' : flow === 'rent' ? 'Flexible rent' : 'Instant booking'}</span>}</span>
+        <p className="font-display tabular absolute inset-x-4 bottom-4 whitespace-nowrap text-2xl leading-none text-white">{l.price >= 1e7 ? compactMoney(l.price) : money(l.price)}<span className="ml-1.5 font-sans text-xs text-white/70">{c.unit}</span></p>
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-4">
-        <h3 className="line-clamp-2 font-semibold leading-snug">{l.title}</h3>
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="size-3.5 shrink-0" />{l.area}, {l.city}</p>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          {l.beds > 0 && <span className="inline-flex items-center gap-1"><BedDouble className="size-4" />{l.beds} bed</span>}
-          {l.baths > 0 && <span className="inline-flex items-center gap-1"><Bath className="size-4" />{l.baths} bath</span>}
-          {l.size > 0 && <span className="inline-flex items-center gap-1"><Maximize className="size-3.5" />{l.size.toLocaleString()} m²</span>}
-          {l.maxGuests > 0 && flow === 'shortlet' && <span className="inline-flex items-center gap-1"><Users className="size-4" />{l.maxGuests} guests</span>}
-        </div>
-        <div className="mt-auto flex items-end justify-between border-t border-border pt-3">
-          <p className="tabular text-lg font-bold">{l.price >= 1e7 ? compactMoney(l.price) : money(l.price)}<span className="ml-1 text-sm font-normal text-muted-foreground">{c.unit}</span></p>
-          <span className="text-xs font-medium text-gold-dark">{flow === 'sale' ? 'Plans available' : flow === 'rent' ? 'Flexible rent' : 'Book now'}</span>
+      <div className="flex flex-1 flex-col gap-2 p-5">
+        <h3 className="font-display line-clamp-2 text-lg font-medium leading-snug transition-colors group-hover:text-gold-dark">{l.title}</h3>
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="size-3.5 shrink-0 text-gold-dark" />{l.area}, {l.city}</p>
+        <div className="mt-auto flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-xs uppercase tracking-[0.1em] text-muted-foreground">
+          {l.beds > 0 && <span className="inline-flex items-center gap-1.5"><BedDouble className="size-4" />{l.beds} bed</span>}
+          {l.baths > 0 && <span className="inline-flex items-center gap-1.5"><Bath className="size-4" />{l.baths} bath</span>}
+          {l.size > 0 && <span className="inline-flex items-center gap-1.5"><Maximize className="size-3.5" />{l.size.toLocaleString()} m²</span>}
+          {l.maxGuests > 0 && flow === 'shortlet' && <span className="inline-flex items-center gap-1.5"><Users className="size-4" />{l.maxGuests} guests</span>}
         </div>
       </div>
     </Link>

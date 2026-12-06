@@ -40,7 +40,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
     <nav aria-label="Dashboard" className="flex flex-col gap-1">
       {items.map(i => (
         <button key={i.id} onClick={() => { setTab(i.id); setMenu(false); }} aria-current={tab === i.id ? 'page' : undefined}
-          className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${tab === i.id ? 'bg-sidebar-accent text-gold-light' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}>
+          className={`relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${tab === i.id ? 'bg-gradient-to-r from-gold/15 to-transparent text-gold-light before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-gold' : 'text-white/65 hover:bg-white/5 hover:text-white'}`}>
           <i.icon className="size-4.5 shrink-0" />
           <span className="flex-1">{i.label}</span>
           {!!i.badge && <span className="rounded-full bg-gold px-1.5 text-[0.7rem] font-semibold text-ink">{i.badge}</span>}
@@ -69,7 +69,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
 
   return (
     <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[260px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh bg-sidebar lg:block">{side}</aside>
+      <aside className="grain sticky top-0 hidden h-dvh overflow-hidden border-r border-gold/15 bg-sidebar lg:block"><div className="pointer-events-none absolute -left-20 -top-20 size-72 rounded-full bg-gold/10 blur-3xl" /><div className="relative h-full">{side}</div></aside>
       {menu && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button className="absolute inset-0 bg-black/50" aria-label="Close menu" onClick={() => setMenu(false)} />
@@ -80,7 +80,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur sm:px-8">
           <button className="rounded-md p-2 lg:hidden" aria-label="Open menu" onClick={() => setMenu(true)}><Menu className="size-5" /></button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold">{title}</h1>
+            <h1 className="font-display truncate text-xl font-medium">{title}</h1>
             {subtitle && <p className="hidden truncate text-xs text-muted-foreground sm:block">{subtitle}</p>}
           </div>
           {actions}
@@ -115,27 +115,29 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
 export function Stat({ label, value, hint, icon: Icon, tone = 'plain' }: { label: string; value: ReactNode; hint?: ReactNode; icon: LucideIcon; tone?: 'plain' | 'dark' | 'warn' }) {
   const styles = {
     plain: 'bg-card border-border',
-    dark: 'bg-ink border-ink text-white',
+    dark: 'wallet-card gold-frame border-transparent text-white',
     warn: 'bg-amber-50 border-amber-200',
   }[tone];
   return (
-    <div className={`rounded-2xl border p-5 ${styles}`}>
+    <div className={`relative overflow-hidden rounded-2xl border p-5 shadow-[0_18px_40px_-34px_rgba(12,11,9,0.5)] ${styles}`}>
       <div className="flex items-center justify-between">
         <p className={`text-sm ${tone === 'dark' ? 'text-white/60' : 'text-muted-foreground'}`}>{label}</p>
         <Icon className={`size-4.5 ${tone === 'dark' ? 'text-gold-light' : 'text-gold-dark'}`} />
       </div>
-      <p className={`tabular mt-2 text-2xl font-bold tracking-tight ${tone === 'dark' ? 'text-gold-light' : ''}`}>{value}</p>
-      {hint && <p className={`mt-1 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-muted-foreground'}`}>{hint}</p>}
+      <p className={`font-display tabular mt-3 text-3xl ${tone === 'dark' ? 'text-gold-light' : ''}`}>{value}</p>
+      {hint && <p className={`relative mt-1 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-muted-foreground'}`}>{hint}</p>}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {tone === 'dark' && <img src="/logo-mark.png" alt="" className="pointer-events-none absolute -bottom-6 -right-4 w-28 opacity-[0.12]" />}
     </div>
   );
 }
 
 export function Panel({ title, description, action, children, className = '' }: { title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-2xl border border-border bg-card ${className}`}>
+    <section className={`rounded-2xl border border-border bg-card shadow-[0_18px_40px_-36px_rgba(12,11,9,0.45)] ${className}`}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div>
-          <h2 className="font-semibold">{title}</h2>
+          <h2 className="font-display text-lg font-medium">{title}</h2>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {action}

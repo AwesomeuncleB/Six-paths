@@ -17,9 +17,9 @@ export function SearchBar() {
     if (q.trim()) p.set('q', q.trim());
     router.push(`/properties?${p}`);
   }
-  const select = 'h-12 w-full appearance-none bg-transparent px-4 text-sm text-white outline-none [&>option]:text-black';
+  const select = 'h-14 w-full appearance-none bg-transparent px-4 text-sm text-white outline-none [&>option]:text-black';
   return (
-    <form onSubmit={submit} className="grid overflow-hidden rounded-2xl border border-white/15 bg-white/[0.06] backdrop-blur sm:grid-cols-[1fr_1fr_1.4fr_auto]">
+    <form onSubmit={submit} className="glass gold-frame grid rounded-2xl sm:grid-cols-[1fr_1fr_1.4fr_auto]">
       <label className="border-b border-white/10 sm:border-b-0 sm:border-r">
         <span className="sr-only">Type</span>
         <select className={select} value={category} onChange={e => setCategory(e.target.value)}>
@@ -36,9 +36,9 @@ export function SearchBar() {
       </label>
       <label>
         <span className="sr-only">Area or keyword</span>
-        <input className="h-12 w-full bg-transparent px-4 text-sm text-white outline-none placeholder:text-white/45" placeholder="Area or keyword, e.g. Barnawa, pool" value={q} onChange={e => setQ(e.target.value)} />
+        <input className="h-14 w-full bg-transparent px-4 text-sm text-white outline-none placeholder:text-white/45" placeholder="Area or keyword, e.g. Barnawa, pool" value={q} onChange={e => setQ(e.target.value)} />
       </label>
-      <button className="btn-gold m-1.5 inline-flex h-10 items-center justify-center gap-2 rounded-xl px-5 text-sm sm:h-auto"><Search className="size-4" />Search</button>
+      <button className="btn-gold m-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl px-6 text-sm sm:h-auto"><Search className="size-4" />Search</button>
     </form>
   );
 }

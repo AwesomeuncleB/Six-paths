@@ -45,8 +45,9 @@ export function BookingPanel({ listing: l, viewer }: { listing: Listing; viewer:
   const cta = { rent: `Rent this ${l.category === 'shop' ? 'shop' : l.category === 'office' ? 'office' : 'home'}`, sale: salePlan === 'outright' ? 'Buy now' : 'Pay deposit', shortlet: 'Book stay', hotel: hotelMode === 'reserve' ? 'Reserve room' : 'Book room' }[flow];
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-[0_20px_50px_-30px_rgba(26,23,18,0.35)]">
-      <p className="tabular text-3xl font-bold">{money(l.price)}<span className="ml-1 text-base font-normal text-muted-foreground">{c.unit}</span></p>
+    <div className="gold-frame rounded-3xl bg-card p-6 shadow-[0_30px_70px_-40px_rgba(12,11,9,0.55)]">
+      <p className="eyebrow text-gold-dark">{flow === 'sale' ? 'Price' : flow === 'rent' ? 'Rent' : 'Rate'}</p>
+      <p className="font-display tabular mt-1 text-4xl">{money(l.price)}<span className="ml-1 text-base font-normal text-muted-foreground">{c.unit}</span></p>
       {flow === 'rent' && l.extraFee > 0 && <p className="text-sm text-muted-foreground">+ {money(l.extraFee)} service charge / year</p>}
 
       <div className="mt-5 space-y-2">

@@ -42,22 +42,22 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       <Link href={`/properties?category=${listing.category}`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />{c.label}</Link>
       <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_380px]">
         <div className="min-w-0">
-          <div className="overflow-hidden rounded-2xl bg-ink">
+          <div className="gold-frame overflow-hidden rounded-3xl bg-ink shadow-[0_40px_80px_-50px_rgba(12,11,9,0.7)]">
             <Photo src={listing.image} category={listing.category} eager className="aspect-[16/10] w-full object-cover" />
           </div>
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-ink px-3 py-1 text-xs font-semibold text-gold-light">{c.label}</span>
+            <span className="rounded-full bg-ink px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-gold-light">{c.label}</span>
             <StatusPill status={listing.status} />
           </div>
-          <h1 className="font-display mt-3 text-3xl font-medium sm:text-4xl">{listing.title}</h1>
+          <h1 className="font-display mt-4 text-4xl font-medium leading-tight sm:text-5xl">{listing.title}</h1>
           <p className="mt-2 flex items-center gap-1.5 text-muted-foreground"><MapPin className="size-4" />{listing.address}, {listing.city}</p>
           <div className="mt-6 flex flex-wrap gap-3">{facts.map(f => <span key={f.label} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm"><f.icon className="size-4 text-gold-dark" />{f.label}</span>)}</div>
           <p className="mt-6 max-w-2xl leading-relaxed">{listing.description}</p>
           {listing.amenities.length > 0 && <>
-            <h2 className="mt-8 font-semibold">Features</h2>
-            <ul className="mt-3 grid gap-2 sm:grid-cols-2">{listing.amenities.map(a => <li key={a} className="flex items-center gap-2 text-sm"><Check className="size-4 text-gold-dark" />{a}</li>)}</ul>
+            <h2 className="eyebrow eyebrow-line mt-10 text-gold-dark">Features</h2>
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2">{listing.amenities.map(a => <li key={a} className="flex items-center gap-2 text-sm"><Check className="size-4 text-gold-dark" />{a}</li>)}</ul>
           </>}
-          <div className="mt-8 flex items-center gap-3 rounded-2xl border border-border bg-card p-4">
+          <div className="gold-frame mt-10 flex items-center gap-4 rounded-2xl bg-card p-5">
             <span className="grid size-11 place-items-center rounded-full bg-ink font-semibold text-gold-light">{agent ? agent.name.split(' ').map(x => x[0]).join('') : <ShieldCheck className="size-5" />}</span>
             <div className="text-sm">
               <p className="font-medium">{agent ? agent.name : 'Six Paths Assets Ltd'}</p>
@@ -73,8 +73,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       </div>
       {similar.length > 0 && (
         <section className="mt-16">
-          <h2 className="font-display text-2xl font-medium">More {c.label.toLowerCase()}</h2>
-          <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{similar.map(l => <ListingCard key={l.id} listing={l} />)}</div>
+          <p className="eyebrow eyebrow-line text-gold-dark">You may also like</p>
+          <h2 className="font-display mt-3 text-3xl font-medium">More {c.label.toLowerCase()}</h2>
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">{similar.map(l => <ListingCard key={l.id} listing={l} />)}</div>
         </section>
       )}
     </div>

@@ -46,7 +46,8 @@ export function SignInForm({ demo, demoPassword }: { demo: { email: string; labe
 
   return (
     <>
-      <h1 className="font-display text-3xl font-medium">Welcome back</h1>
+      <p className="eyebrow eyebrow-line text-gold-dark">Members</p>
+      <h1 className="font-display mt-3 text-4xl font-medium">Welcome back</h1>
       <p className="mt-1 text-muted-foreground">Sign in to your Six Paths account.</p>
       <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); signIn(email, password, 'form'); }}>
         <label className={label}>Email<input className={input} type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
@@ -104,7 +105,8 @@ export function SignUpForm() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-medium">Create your account</h1>
+      <p className="eyebrow eyebrow-line text-gold-dark">Join Six Paths</p>
+      <h1 className="font-display mt-3 text-4xl font-medium">Create your account</h1>
       <p className="mt-1 text-muted-foreground">It takes less than a minute.</p>
       <form className="mt-8 space-y-4" onSubmit={submit}>
         <fieldset>

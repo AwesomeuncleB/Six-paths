@@ -9,7 +9,7 @@ export function Logo({ href = '/', size = 'md', tagline = false, tone = 'dark' }
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo-mark.png" alt="" className={`${mark} w-auto drop-shadow-[0_2px_10px_rgba(212,166,62,0.25)] transition-transform group-hover:scale-105`} />
       <span className="flex flex-col leading-none">
-        <span className={`gold-text font-bold tracking-[0.14em] ${word}`}>SIX PATHS</span>
+        <span className={`gold-text whitespace-nowrap font-bold tracking-[0.14em] ${word}`}>SIX PATHS</span>
         {tagline && <span className={`mt-1 text-[0.58rem] font-medium tracking-[0.34em] ${tone === 'dark' ? 'text-gold/80' : 'text-gold-dark'}`}>ASSETS LTD</span>}
       </span>
     </Link>

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { SlidersHorizontal } from 'lucide-react';
 import { ListingCard } from '@/components/site/listing-card';
 import { categories, categoryOf, cities } from '@/lib/catalog';
+import { photoPool, unsplash } from '@/lib/photos';
 import { getStore } from '@/lib/store';
 import { publicListings } from '@/lib/views';
 import type { Category } from '@/lib/types';
@@ -44,21 +45,28 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
   const field = 'h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-gold focus:ring-2 focus:ring-gold/30';
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      <p className="eyebrow text-gold-dark">Browse</p>
-      <h1 className="font-display mt-2 text-3xl font-medium sm:text-4xl">{meta ? meta.label : 'All spaces'}</h1>
-      <p className="mt-1 text-muted-foreground">{meta ? meta.blurb : 'Homes, shortlets, hotel rooms, shops, offices and land across Kaduna, Abuja, Lagos and Kano.'}</p>
-
-      <nav aria-label="Property type" className="scroll-x -mx-4 mt-6 flex gap-2 px-4 sm:mx-0 sm:px-0">
-        <Link href={link(null)} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium ${!category ? 'border-ink bg-ink text-gold-light' : 'border-border bg-card hover:border-ink/40'}`}>All <span className="ml-1 opacity-60">{countFor(null)}</span></Link>
+    <>
+    <section className="grain relative overflow-hidden bg-ink text-white">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={unsplash(photoPool[category ?? 'house-sale'][category ? 0 : 1]).replace('w=1200', 'w=2000')} alt="" className="slow-zoom absolute inset-0 h-full w-full object-cover opacity-45" />
+      <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/80 to-ink/30" />
+      <div className="relative mx-auto max-w-7xl px-4 pb-20 pt-14 sm:px-6">
+        <p className="eyebrow eyebrow-line fade-up text-gold-light">{meta ? 'Collection' : 'Browse'}</p>
+        <h1 className="font-display fade-up d1 mt-4 text-4xl font-medium sm:text-6xl">{meta ? meta.label : 'All spaces'}</h1>
+        <p className="fade-up d2 mt-3 max-w-xl text-white/70">{meta ? meta.blurb : 'Homes, shortlets, hotel rooms, shops, offices and land across Kaduna, Abuja, Lagos and Kano.'}</p>
+      </div>
+    </section>
+    <div className="relative mx-auto -mt-10 max-w-7xl px-4 pb-20 sm:px-6">
+      <nav aria-label="Property type" className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:px-0">
+        <Link href={link(null)} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium ${!category ? 'border-gold bg-ink text-gold-light shadow-lg' : 'border-border bg-card shadow-sm hover:border-gold/60'}`}>All <span className="ml-1 opacity-60">{countFor(null)}</span></Link>
         {categories.map(c => (
-          <Link key={c.id} href={link(c.id)} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium ${category === c.id ? 'border-ink bg-ink text-gold-light' : 'border-border bg-card hover:border-ink/40'}`}>
+          <Link key={c.id} href={link(c.id)} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium ${category === c.id ? 'border-gold bg-ink text-gold-light shadow-lg' : 'border-border bg-card shadow-sm hover:border-gold/60'}`}>
             {c.label} <span className="ml-1 opacity-60">{countFor(c.id)}</span>
           </Link>
         ))}
       </nav>
 
-      <form method="get" className="mt-5 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto]">
+      <form method="get" className="gold-frame mt-5 grid gap-3 rounded-2xl bg-card p-5 shadow-[0_20px_50px_-35px_rgba(12,11,9,0.45)] sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto]">
         {category && <input type="hidden" name="category" value={category} />}
         <label className="text-xs font-medium text-muted-foreground">Keyword<input name="q" defaultValue={sp.q} placeholder="Area, street, feature" className={`${field} mt-1 font-normal text-foreground`} /></label>
         <label className="text-xs font-medium text-muted-foreground">City
@@ -84,7 +92,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
       </div>
 
       {list.length ? (
-        <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{list.map(l => <ListingCard key={l.id} listing={l} />)}</div>
+        <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{list.map(l => <ListingCard key={l.id} listing={l} />)}</div>
       ) : (
         <div className="mt-6 rounded-2xl border border-dashed border-border bg-card p-12 text-center">
           <p className="font-semibold">Nothing matches those filters yet</p>
@@ -93,5 +101,6 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
         </div>
       )}
     </div>
+    </>
   );
 }
