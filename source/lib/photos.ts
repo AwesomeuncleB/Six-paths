@@ -19,4 +19,20 @@ export const fallbackPhoto: Record<Category, string> = {
   hotel: '/art/hotel.svg', shop: '/art/shop.svg', office: '/art/office.svg', land: '/art/land.svg',
 };
 
+/** Verified interior shots by room, used for house and shortlet galleries. */
+const rooms: { label: string; ids: string[] }[] = [
+  { label: 'Living room', ids: ['1600210492486-724fe5c67fb0', '1600607687939-ce8a6c25118c', '1586023492125-27b2c045efd7', '1600121848594-d8644e57abab', '1560185007-cde436f6a4d0', '1502672260266-1c1ef2d93688', '1617806118233-18e1de247200', '1631679706909-1844bbd07221', '1522708323590-d24dbb6b0267'] },
+  { label: 'Kitchen', ids: ['1556911220-bff31c812dba', '1484154218962-a197022b5858', '1600489000022-c2086d79f9d4'] },
+  { label: 'Bedroom', ids: ['1505693416388-ac5ce068fe85', '1616594039964-ae9021a400a0', '1615874959474-d609969a20ed', '1595526114035-0d45ed16cfbf'] },
+  { label: 'Bathroom', ids: ['1552321554-5fefe8c9ef14', '1584622650111-993a426fbf0a', '1620626011761-996317b8d101'] },
+  { label: 'Dining', ids: ['1600566753190-17f0baa2a6c3', '1493809842364-78817add7ffb'] },
+];
+
+/** A set of inside photos (living room, kitchen, bedroom, bathroom, dining), varied by n. */
+export function interiorGallery(n: number) {
+  return rooms.map((r, i) => ({ label: r.label, src: unsplash(r.ids[(n + i) % r.ids.length]) }));
+}
+
+export const hasInterior = (c: Category) => c === 'house-rent' || c === 'house-sale' || c === 'shortlet';
+
 export const pickPhoto = (c: Category, n: number) => unsplash(photoPool[c][n % photoPool[c].length]);

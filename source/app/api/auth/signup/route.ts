@@ -7,7 +7,7 @@ const schema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
   phone: z.string().trim().min(7).max(30),
   password: z.string().min(8, 'Use at least 8 characters.').max(200),
-  role: z.enum(['tenant', 'agent', 'repairer']),
+  role: z.enum(['tenant', 'agent', 'owner', 'repairer']),
   trade: z.string().trim().max(60).optional(),
 });
 
@@ -22,13 +22,16 @@ export async function POST(request: Request) {
     const user = await updateStore(s => {
       if (s.users.some(u => u.email.toLowerCase() === input.email)) throw new AppError('An account with this email already exists. Sign in instead.');
       // Repairers are vetted before they can take jobs; tenants and agents can start right away.
+      // Owners listing their own property use the agent workspace, with ownership proof instead of agency papers.
+      const role = input.role === 'owner' ? ('agent' as const) : input.role;
       const u = {
-        id: 'u-' + crypto.randomUUID().slice(0, 10), name: input.name, email: input.email, phone: input.phone, role: input.role,
+        id: 'u-' + crypto.randomUUID().slice(0, 10), name: input.name, email: input.email, phone: input.phone, role,
+        lister: input.role === 'owner' ? ('owner' as const) : input.role === 'agent' ? ('agent' as const) : undefined,
         status: input.role === 'repairer' ? ('Pending' as const) : ('Active' as const), passwordHash: hash, salt, wallet: 0,
         trade: input.role === 'repairer' ? input.trade : undefined, rating: input.role === 'repairer' ? 0 : undefined, createdAt: new Date().toISOString(),
       };
       s.users.push(u);
-      const roleName = { tenant: 'client', agent: 'agent', repairer: 'repairer' }[input.role];
+      const roleName = { tenant: 'client', agent: 'agent', owner: 'property owner', repairer: 'repairer' }[input.role];
       s.users.filter(a => a.role === 'admin').forEach(a => s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId: a.id, text: `New ${roleName} account: ${u.name}${u.status === 'Pending' ? ' (needs approval)' : ''}.`, date: u.createdAt, read: false }));
       return u;
     });

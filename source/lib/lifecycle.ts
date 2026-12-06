@@ -1,0 +1,23 @@
+import type { Store } from './types';
+
+/**
+ * Time-based changes that happen without anyone clicking: a lease that has run out ends
+ * and its space goes back on the market. Runs on every read and write of the store, so it
+ * behaves like a scheduled job without needing one. Returns true when something changed.
+ */
+export function settle(s: Store, now = new Date().toISOString()): boolean {
+  let changed = false;
+  for (const lease of s.leases) {
+    if (lease.status !== 'Active' || lease.end > now) continue;
+    lease.status = 'Ended';
+    changed = true;
+    const l = s.listings.find(x => x.id === lease.listingId);
+    const stillLet = s.leases.some(x => x !== lease && x.listingId === lease.listingId && x.status === 'Active');
+    if (l && l.status === 'Occupied' && !stillLet) l.status = 'Available';
+    const say = (userId: string, text: string) =>
+      s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId, text, date: now, read: false });
+    say(lease.tenantId, `Your lease at ${l?.address ?? 'your property'} has ended.`);
+    s.users.filter(u => u.role === 'admin').forEach(u => say(u.id, `${l?.title ?? 'A space'} is back on the market after its lease ended.`));
+  }
+  return changed;
+}

@@ -10,7 +10,7 @@ import type { Category } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Browse' };
 
-type Params = { category?: string; city?: string; q?: string; max?: string; beds?: string; sort?: string; show?: string };
+type Params = { category?: string; city?: string; q?: string; max?: string; beds?: string; sort?: string };
 
 export default async function PropertiesPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
@@ -24,7 +24,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
     (!sp.city || sp.city === 'all' || l.city === sp.city) &&
     (!max || l.price <= max) &&
     (!beds || l.beds >= beds) &&
-    (sp.show === 'all' || l.status === 'Available') &&
+    l.status === 'Available' &&
     (!q || [l.title, l.area, l.city, l.address, l.description, ...l.amenities].join(' ').toLowerCase().includes(q)),
   );
   if (sp.sort === 'low') list = [...list].sort((a, b) => a.price - b.price);
@@ -88,7 +88,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
 
       <div className="mt-6 flex items-center justify-between text-sm text-muted-foreground">
         <p>{list.length} {list.length === 1 ? 'result' : 'results'}</p>
-        <Link className="hover:underline" href={`${link(category)}${link(category).includes('?') ? '&' : '?'}show=${sp.show === 'all' ? 'available' : 'all'}`}>{sp.show === 'all' ? 'Only show available' : 'Include let, sold and reserved'}</Link>
+        <p>Only spaces you can rent, book or buy today</p>
       </div>
 
       {list.length ? (

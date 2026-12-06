@@ -1,8 +1,9 @@
 import { hashPassword } from './auth';
-import { unsplash } from './photos';
-import type { Listing, Store, User } from './types';
+import { hasInterior, interiorGallery, unsplash } from './photos';
+import type { Listing, Store, User, Verification } from './types';
+import { requiredChecks } from './verification';
 
-export const STORE_VERSION = 3;
+export const STORE_VERSION = 5;
 
 /** Password shared by every demo account. Listed in DEMO-ACCOUNTS.md at the repo root. */
 export const DEMO_PASSWORD = 'Demo@1234';
@@ -17,17 +18,25 @@ export const demoAccounts = [
 
 const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * 86400000).toISOString();
 
+let galleryCount = 0;
+
 function listing(p: Partial<Listing> & Pick<Listing, 'id' | 'category' | 'title' | 'address' | 'area' | 'city' | 'price' | 'image' | 'description'>): Listing {
+  galleryCount += 1;
   return {
     beds: 0, baths: 0, size: 0, amenities: [], status: 'Available', agentId: null, featured: false,
-    extraFee: 0, deposit: 0, maxGuests: 0, detail: '', createdAt: iso(-60), ...p,
+    extraFee: 0, deposit: 0, maxGuests: 0, detail: '', createdAt: iso(-60),
+    gallery: hasInterior(p.category) ? interiorGallery(galleryCount) : undefined, ...p,
   };
 }
 
 export async function makeSeed(): Promise<Store> {
   const { hash, salt } = await hashPassword(DEMO_PASSWORD, 'sixpaths-demo-salt');
+  const sample: Record<string, string> = { email: '', phone: '', id: 'NIN 1234 5678 901', address: '12 Constitution Road, Kaduna', company: 'Six Paths partner agency, RC 1234567', authority: 'Signed owner letters on file', ownership: 'C of O on file' };
+  // Demo accounts arrive fully verified so every flow can be tried at once.
+  const verifiedFor = (u: Pick<User, 'role' | 'lister' | 'email' | 'phone'>): Verification =>
+    Object.fromEntries(requiredChecks(u).map(c => [c, { status: 'Verified', details: c === 'email' ? u.email : c === 'phone' ? u.phone : sample[c], file: ['email', 'phone'].includes(c) ? undefined : `${c}-document.pdf`, updatedAt: iso(-190) }]));
   const user = (u: Omit<User, 'passwordHash' | 'salt' | 'createdAt' | 'status'> & { status?: User['status'] }): User =>
-    ({ status: 'Active', passwordHash: hash, salt, createdAt: iso(-200), ...u });
+    ({ status: 'Active', passwordHash: hash, salt, createdAt: iso(-200), verification: verifiedFor(u), ...u });
 
   const users: User[] = [
     user({ id: 'u-tenant', name: 'Emeka Chukwu', email: 'tenant@sixpaths.demo', phone: '0803 555 0101', role: 'tenant', wallet: 85000 }),
@@ -36,7 +45,12 @@ export async function makeSeed(): Promise<Store> {
     user({ id: 'u-agent2', name: 'Ibrahim Musa', email: 'ibrahim@sixpaths.demo', phone: '0803 555 0104', role: 'agent', wallet: 0 }),
     user({ id: 'u-rep', name: 'Bola Okafor', email: 'repairer@sixpaths.demo', phone: '0803 555 0105', role: 'repairer', wallet: 0, trade: 'Plumbing', rating: 4.9 }),
     user({ id: 'u-rep2', name: 'Chidi Eze', email: 'chidi@sixpaths.demo', phone: '0803 555 0106', role: 'repairer', wallet: 0, trade: 'Electrical', rating: 4.8 }),
-    user({ id: 'u-rep3', name: 'Fatima Sani', email: 'fatima@sixpaths.demo', phone: '0803 555 0107', role: 'repairer', wallet: 0, trade: 'Painting & finishing', rating: 0, status: 'Pending' }),
+    user({ id: 'u-rep3', name: 'Fatima Sani', email: 'fatima@sixpaths.demo', phone: '0803 555 0107', role: 'repairer', wallet: 0, trade: 'Painting & finishing', rating: 0, status: 'Pending', verification: {
+      email: { status: 'Verified', details: 'fatima@sixpaths.demo', updatedAt: iso(-3) },
+      phone: { status: 'Verified', details: '0803 555 0107', updatedAt: iso(-3) },
+      id: { status: 'Submitted', details: "Driver's licence KAD 48213 AA01", file: 'drivers-licence.jpg', updatedAt: iso(-2) },
+      address: { status: 'Submitted', details: '5 Ahmadu Bello Way, Kaduna', file: 'electricity-bill-oct.pdf', updatedAt: iso(-2) },
+    } }),
     user({ id: 'u-admin', name: 'Six Paths Admin', email: 'admin@sixpaths.demo', phone: '0803 555 0100', role: 'admin', wallet: 0 }),
   ];
 
@@ -53,7 +67,7 @@ export async function makeSeed(): Promise<Store> {
     listing({ id: 'l-hotel-2', category: 'hotel', title: 'Executive suite, Six Paths Suites', address: '1 Independence Way', area: 'Kaduna Central', city: 'Kaduna', price: 95000, beds: 1, baths: 1, size: 60, maxGuests: 3, detail: 'Executive suite', image: unsplash('1582719478250-c89cae4dc85b'), amenities: ['Breakfast', 'Lounge access', 'Airport shuttle'], description: 'Suite with separate living area and lounge access.' }),
     listing({ id: 'l-shop-1', category: 'shop', title: 'Ground-floor shop, Ahmadu Bello Way', address: 'Plaza 12, Ahmadu Bello Way', area: 'Kaduna Central', city: 'Kaduna', price: 900000, size: 36, image: unsplash('1528698827591-e19ccd7bc23d'), amenities: ['Road frontage', 'Prepaid meter', 'Security'], description: 'Roadside shop in a busy plaza with good foot traffic.', agentId: 'u-agent', featured: true, extraFee: 60000, deposit: 90000 }),
     listing({ id: 'l-shop-2', category: 'shop', title: 'Kiosk unit, Kano Road Market', address: 'Block C, Kano Road Market', area: 'Kano Road', city: 'Kaduna', price: 350000, size: 12, image: unsplash('1441986300917-64674bd600d8'), amenities: ['Market security'], description: 'Lockable kiosk unit inside the market.', extraFee: 25000, deposit: 35000 }),
-    listing({ id: 'l-office-1', category: 'office', title: 'Open-plan office, Central Area', address: 'Suite 4B, Ahmadu Bello Way', area: 'Central Area', city: 'Abuja', price: 6500000, size: 180, image: unsplash('1497366216548-37526070297c'), amenities: ['24h power', 'Lift', 'Parking', 'Fibre internet'], description: 'Fourth-floor office for 20–25 desks, with a meeting room.', agentId: 'u-agent2', featured: true, extraFee: 800000, deposit: 650000 }),
+    listing({ id: 'l-office-1', category: 'office', title: 'Open-plan office, Central Area', address: 'Suite 4B, Ahmadu Bello Way', area: 'Central Area', city: 'Abuja', price: 6500000, size: 180, image: unsplash('1497366216548-37526070297c'), amenities: ['24h power', 'Lift', 'Parking', 'Fibre internet'], description: 'Fourth-floor office for 20 to 25 desks, with a meeting room.', agentId: 'u-agent2', featured: true, extraFee: 800000, deposit: 650000 }),
     listing({ id: 'l-office-2', category: 'office', title: 'Private office, Barnawa', address: '2 Kachia Road, Barnawa', area: 'Barnawa', city: 'Kaduna', price: 1200000, size: 40, image: unsplash('1524758631624-e2822e304c36'), amenities: ['Shared reception', 'Inverter'], description: 'Private office for a small team, with shared reception.', extraFee: 100000, deposit: 120000 }),
     listing({ id: 'l-land-1', category: 'land', title: '600 m² residential plot, Millennium City', address: 'Millennium City Layout', area: 'Millennium City', city: 'Kaduna', price: 12000000, size: 600, detail: 'Certificate of Occupancy', image: unsplash('1500382017468-9049fed747ef'), amenities: ['Dry land', 'Estate road', 'Survey plan'], description: 'Fenced, surveyed plot in a growing layout. Ready to build.', agentId: 'u-agent', featured: true }),
     listing({ id: 'l-land-2', category: 'land', title: '1,000 m² commercial plot, Kubwa', address: 'Kubwa Expressway', area: 'Kubwa', city: 'Abuja', price: 40000000, size: 1000, detail: 'Right of Occupancy', image: unsplash('1500076656116-558758c991c1'), amenities: ['Expressway frontage', 'Survey plan'], description: 'Commercial plot with frontage on Kubwa Expressway.' }),

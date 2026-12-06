@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { settle } from './lifecycle';
 import { makeSeed, STORE_VERSION } from './seed';
 import type { Store } from './types';
 
@@ -105,13 +106,17 @@ async function write(data: Store, revision: number): Promise<boolean> {
 }
 
 export async function getStore(): Promise<Store> {
-  return (await read()).data;
+  const { data, revision } = await read();
+  // Save time-based changes (ended leases) as soon as anyone looks. A lost race is fine: the next read retries.
+  if (settle(data)) await write(data, revision);
+  return data;
 }
 
 /** Read, change and save the store. Retries if another request saved in between. */
 export async function updateStore<T>(change: (s: Store) => T | Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const { data, revision } = await read();
+    settle(data);
     const result = await change(data);
     if (await write(data, revision)) return result;
   }

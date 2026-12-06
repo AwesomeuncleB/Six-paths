@@ -1,13 +1,17 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Info, LayoutGrid, Lock, ShieldCheck } from 'lucide-react';
 import { PayDialog } from './pay-dialog';
-import { DAY, categoryOf, flowOf, money, rentPlans, rentQuote, salePlans, saleQuote, stayQuote } from '@/lib/catalog';
+import { DAY, categoryOf, daysBetween, flowOf, money, shortDate, rentPlans, rentQuote, salePlans, saleQuote, stayQuote } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
 import type { Listing, RentPlan, Role, SalePlan } from '@/lib/types';
 
-type Viewer = { role: Role; wallet: number } | null;
+type Viewer = { role: Role; wallet: number; verified: boolean } | null;
+export type Mine =
+  | { kind: 'lease'; start: string; end: string; next: { label: string; amount: number; due: string } | null }
+  | { kind: 'purchase'; status: 'Completed' | 'In progress'; paid: number; total: number }
+  | null;
 
 const dayStr = (offset: number) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
 
@@ -20,7 +24,7 @@ function Option({ checked, onChange, title, detail }: { checked: boolean; onChan
   );
 }
 
-export function BookingPanel({ listing: l, viewer }: { listing: Listing; viewer: Viewer }) {
+export function BookingPanel({ listing: l, viewer, mine = null }: { listing: Listing; viewer: Viewer; mine?: Mine }) {
   const flow = flowOf(l);
   const c = categoryOf(l.category);
   const { run } = useAction();
@@ -44,10 +48,56 @@ export function BookingPanel({ listing: l, viewer }: { listing: Listing; viewer:
   const field = 'mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-gold focus:ring-2 focus:ring-gold/30';
   const cta = { rent: `Rent this ${l.category === 'shop' ? 'shop' : l.category === 'office' ? 'office' : 'home'}`, sale: salePlan === 'outright' ? 'Buy now' : 'Pay deposit', shortlet: 'Book stay', hotel: hotelMode === 'reserve' ? 'Reserve room' : 'Book room' }[flow];
 
+  const frame = 'gold-frame rounded-3xl bg-card p-6 shadow-[0_30px_70px_-40px_rgba(12,11,9,0.55)]';
+  const price = (
+    <p className="font-display tabular mt-1 text-4xl">{money(l.price)}<span className="ml-1 text-base font-normal text-muted-foreground">{c.unit}</span></p>
+  );
+  const dashLink = <Link href="/dashboard" className="btn-gold mt-5 flex h-11 items-center justify-center gap-2 rounded-lg text-sm"><LayoutGrid className="size-4" />Open my dashboard</Link>;
+
+  // The client who rents or bought it: show what they have, not a checkout.
+  if (mine?.kind === 'lease') {
+    const total = Math.max(1, daysBetween(mine.start, mine.end));
+    const left = Math.max(0, daysBetween(new Date().toISOString(), mine.end));
+    return (
+      <div className={frame}>
+        <p className="eyebrow flex items-center gap-2 text-gold-dark"><CheckCircle2 className="size-4" />Rent paid · your space</p>
+        <p className="font-display tabular mt-2 text-5xl">{left}<span className="ml-2 text-base font-normal text-muted-foreground">days left</span></p>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted"><div className="gold-bg h-full rounded-full" style={{ width: `${Math.min(100, ((total - left) / total) * 100)}%` }} /></div>
+        <dl className="mt-5 space-y-2 border-t border-border pt-4 text-sm">
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Lease started</dt><dd>{shortDate(mine.start)}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Lease ends</dt><dd className="font-medium">{shortDate(mine.end)}</dd></div>
+          {mine.next && <div className="flex justify-between gap-3"><dt className="flex items-center gap-2 text-muted-foreground"><CalendarClock className="size-4" />Next payment</dt><dd className="text-right"><span className="tabular font-medium">{money(mine.next.amount)}</span><span className="block text-xs text-muted-foreground">in {Math.max(0, daysBetween(new Date().toISOString(), mine.next.due))} days</span></dd></div>}
+        </dl>
+        {dashLink}
+      </div>
+    );
+  }
+  if (mine?.kind === 'purchase') {
+    return (
+      <div className={frame}>
+        <p className="eyebrow flex items-center gap-2 text-gold-dark"><CheckCircle2 className="size-4" />{mine.status === 'Completed' ? 'You own this property' : 'Your purchase'}</p>
+        <p className="font-display tabular mt-2 text-4xl">{money(mine.paid)}<span className="ml-2 text-base font-normal text-muted-foreground">of {money(mine.total)} paid</span></p>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted"><div className="gold-bg h-full rounded-full" style={{ width: `${Math.min(100, (mine.paid / mine.total) * 100)}%` }} /></div>
+        {dashLink}
+      </div>
+    );
+  }
+
+  // Let, sold or reserved by someone else: off the market, nothing to pay.
+  if (!available) {
+    return (
+      <div className={frame}>
+        <p className="eyebrow text-gold-dark">{flow === 'sale' ? 'Price' : flow === 'rent' ? 'Rent' : 'Rate'}</p>
+        {price}
+        <p className="mt-5 flex gap-3 rounded-lg bg-muted p-4 text-sm"><Lock className="mt-0.5 size-4 shrink-0" /><span><strong className="block">Off the market</strong>This space is {l.status.toLowerCase()}. Send an enquiry below and we will tell you when it is free again.</span></p>
+      </div>
+    );
+  }
+
   return (
-    <div className="gold-frame rounded-3xl bg-card p-6 shadow-[0_30px_70px_-40px_rgba(12,11,9,0.55)]">
+    <div className={frame}>
       <p className="eyebrow text-gold-dark">{flow === 'sale' ? 'Price' : flow === 'rent' ? 'Rent' : 'Rate'}</p>
-      <p className="font-display tabular mt-1 text-4xl">{money(l.price)}<span className="ml-1 text-base font-normal text-muted-foreground">{c.unit}</span></p>
+      {price}
       {flow === 'rent' && l.extraFee > 0 && <p className="text-sm text-muted-foreground">+ {money(l.extraFee)} service charge / year</p>}
 
       <div className="mt-5 space-y-2">
@@ -84,12 +134,12 @@ export function BookingPanel({ listing: l, viewer }: { listing: Listing; viewer:
         <div className="flex justify-between gap-3 pt-1 text-base font-semibold"><dt>Due now</dt><dd className="tabular">{money(quote.dueNow)}</dd></div>
       </dl>
 
-      {!available ? (
-        <p className="mt-5 rounded-lg bg-muted p-3 text-center text-sm">This listing is {l.status.toLowerCase()}. Send an enquiry below to join the waiting list.</p>
-      ) : !viewer ? (
+      {!viewer ? (
         <Link href={`/signin?next=/properties/${l.id}`} className="btn-gold mt-5 flex h-11 items-center justify-center rounded-lg text-sm">Sign in to {cta.toLowerCase()}</Link>
       ) : !canPay ? (
         <p className="mt-5 flex gap-2 rounded-lg bg-muted p-3 text-sm"><Info className="mt-0.5 size-4 shrink-0" />Payments are made from a client account. You are signed in as {viewer.role === 'admin' ? 'an admin' : `a ${viewer.role}`}.</p>
+      ) : !viewer.verified && (flow === 'rent' || flow === 'sale') ? (
+        <Link href="/dashboard?tab=verify" className="btn-gold mt-5 flex h-11 items-center justify-center gap-2 rounded-lg text-sm"><ShieldCheck className="size-4" />Verify your account to {flow === 'rent' ? 'rent' : 'buy'}</Link>
       ) : (
         <button disabled={(flow === 'shortlet' || flow === 'hotel') && nights < 1} onClick={() => setOpen(true)} className="btn-gold mt-5 h-11 w-full rounded-lg text-sm disabled:opacity-50">{cta}</button>
       )}

@@ -1,16 +1,18 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { AlertTriangle, CalendarClock, CalendarDays, CreditCard, Home, LayoutGrid, Plus, Receipt, Wallet, Wrench } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, CreditCard, Home, LayoutGrid, Plus, Receipt, ShieldCheck, Wallet, Wrench } from 'lucide-react';
+import { VerificationPanel, VerifyBanner } from './verify';
+import { verificationProgress } from '@/lib/verification';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
 import { PayDialog } from '@/components/site/pay-dialog';
 import { Photo } from '@/components/site/photo';
-import { daysBetween, money, rentPlans, rentQuote, shortDate, type QuoteLine } from '@/lib/catalog';
+import { DAY, daysBetween, money, rentPlans, rentQuote, shortDate, type QuoteLine } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
 import type { ActionResult } from '@/lib/actions';
 import type { TenantView } from '@/lib/views';
-import type { PaymentMethod, RentPlan } from '@/lib/types';
+import type { Bill, PaymentMethod, RentPlan } from '@/lib/types';
 
 type Due = { key: string; label: string; place: string; amount: number; due: string; pay: (m: PaymentMethod) => ReturnType<ReturnType<typeof useAction>['run']> };
 type Checkout = { title: string; lines: QuoteLine[]; dueNow: number; summary?: string; allowWallet?: boolean; pay: (m: PaymentMethod) => Promise<ActionResult | null> };
@@ -24,8 +26,13 @@ export function TenantDashboard({ view }: { view: TenantView }) {
   const daysLeft = lease ? daysBetween(now, lease.end) : 0;
   const leaseDays = lease ? daysBetween(lease.start, lease.end) : 1;
 
+  // A bill only counts as due within 30 days of its date. Later rent instalments wait quietly with a countdown.
+  const soon = new Date(new Date(now).getTime() + 30 * DAY).toISOString();
+  const billDue = (b: Bill) => ({ key: b.id, label: b.label, place: listing(b.listingId)?.title ?? '', amount: b.amount, due: b.dueDate, pay: (m: PaymentMethod) => run({ type: 'payBill', billId: b.id, method: m }, { quiet: true }) });
+  const upcoming: Due[] = view.bills.filter(b => b.status === 'Due' && b.dueDate > soon).map(billDue).sort((a, b) => a.due.localeCompare(b.due));
+  const nextRent = home ? upcoming.find(d => view.bills.some(b => b.id === d.key && b.listingId === home.id)) : undefined;
   const dues: Due[] = [
-    ...view.bills.filter(b => b.status === 'Due').map(b => ({ key: b.id, label: b.label, place: listing(b.listingId)?.title ?? '', amount: b.amount, due: b.dueDate, pay: (m: PaymentMethod) => run({ type: 'payBill', billId: b.id, method: m }, { quiet: true }) })),
+    ...view.bills.filter(b => b.status === 'Due' && b.dueDate <= soon).map(b => ({ key: b.id, label: b.label, place: listing(b.listingId)?.title ?? '', amount: b.amount, due: b.dueDate, pay: (m: PaymentMethod) => run({ type: 'payBill', billId: b.id, method: m }, { quiet: true }) })),
     ...view.purchases.flatMap(p => p.schedule.filter(s => s.status === 'Due').map(s => ({ key: s.id, label: `${s.label} instalment`, place: listing(p.listingId)?.title ?? '', amount: s.amount, due: s.due, pay: (m: PaymentMethod) => run({ type: 'payInstallment', purchaseId: p.id, itemId: s.id, method: m }, { quiet: true }) }))),
     ...view.bookings.filter(b => b.paid < b.total && b.status !== 'Cancelled').map(b => ({ key: b.id, label: 'Hotel balance', place: listing(b.listingId)?.title ?? '', amount: b.total - b.paid, due: b.checkIn, pay: (m: PaymentMethod) => run({ type: 'payBookingBalance', bookingId: b.id, method: m }, { quiet: true }) })),
   ].sort((a, b) => a.due.localeCompare(b.due));
@@ -37,6 +44,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
     { id: 'payments', label: 'Payments & wallet', icon: CreditCard, badge: dues.length },
     { id: 'repairs', label: 'Repairs', icon: Wrench, badge: view.repairs.filter(r => r.status === 'Completed').length },
     { id: 'stays', label: 'Bookings & purchases', icon: CalendarDays },
+    { id: 'verify', label: 'Verification', icon: ShieldCheck, badge: verificationProgress(view.user).total - verificationProgress(view.user).done },
   ];
   const [tab, setTab] = useTab(items);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
@@ -58,6 +66,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
       actions={<SmallButton onClick={() => setTopUp(true)}><Plus className="size-3.5" />Fund wallet</SmallButton>}>
 
       {tab === 'overview' && <>
+        <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
         {lease && daysLeft <= 90 && (
           <div className={`flex flex-wrap items-center gap-3 rounded-2xl border p-4 ${noticeTone}`}>
             <AlertTriangle className="size-5 shrink-0" />
@@ -67,7 +76,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
         )}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat tone="dark" icon={Wallet} label="Account balance" value={money(view.user.wallet)} hint={<button onClick={() => setTopUp(true)} className="font-medium text-gold-light hover:underline">Fund wallet</button>} />
-          <Stat tone={lease && daysLeft <= 90 ? 'warn' : 'plain'} icon={CalendarClock} label="Rent expires" value={lease ? `${daysLeft} days` : '—'} hint={lease ? shortDate(lease.end) : 'No active lease'} />
+          <Stat tone={lease && daysLeft <= 90 ? 'warn' : 'plain'} icon={CalendarClock} label="Rent expires" value={lease ? `${daysLeft} days` : 'None'} hint={lease ? shortDate(lease.end) : 'No active lease'} />
           <Stat icon={Receipt} label="Outstanding" value={money(outstanding)} hint={`${dues.length} payment${dues.length === 1 ? '' : 's'} due`} />
           <Stat icon={Wrench} label="Open repairs" value={openRepairs.length} hint={openRepairs.length ? `${openRepairs.filter(r => r.status === 'Completed').length} waiting for your confirmation` : 'Nothing pending'} />
         </div>
@@ -87,6 +96,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
                     <div><dt className="text-muted-foreground">Payment plan</dt><dd className="font-medium">{rentPlans.find(p => p.id === lease.plan)?.label}</dd></div>
                     <div><dt className="text-muted-foreground">Lease start</dt><dd>{shortDate(lease.start)}</dd></div>
                     <div><dt className="text-muted-foreground">Lease end</dt><dd>{shortDate(lease.end)}</dd></div>
+                    {nextRent && <div className="col-span-2"><dt className="text-muted-foreground">Next rent payment</dt><dd><span className="tabular font-medium">{money(nextRent.amount)}</span> in {daysBetween(now, nextRent.due)} days <span className="text-muted-foreground">({shortDate(nextRent.due)})</span></dd></div>}
                   </dl>
                   <div>
                     <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="gold-bg h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, ((leaseDays - daysLeft) / leaseDays) * 100))}%` }} /></div>
@@ -148,7 +158,10 @@ export function TenantDashboard({ view }: { view: TenantView }) {
         </div>
         <Panel title="Due now and upcoming">
           <Table head={['Item', 'Property', 'Due', 'Amount', '']} empty="Nothing due."
-            rows={dues.map(d => [d.label, <span key="p" className="text-muted-foreground">{d.place}</span>, shortDate(d.due), <span key="a" className="tabular font-medium">{money(d.amount)}</span>, <SmallButton key="b" onClick={() => payDue(d)}>Pay</SmallButton>])} />
+            rows={[
+              ...dues.map(d => [d.label, <span key="p" className="text-muted-foreground">{d.place}</span>, shortDate(d.due), <span key="a" className="tabular font-medium">{money(d.amount)}</span>, <SmallButton key="b" onClick={() => payDue(d)}>Pay</SmallButton>]),
+              ...upcoming.map(d => [d.label, <span key="p" className="text-muted-foreground">{d.place}</span>, <span key="d">{shortDate(d.due)}<span className="block text-xs text-muted-foreground">in {daysBetween(now, d.due)} days</span></span>, <span key="a" className="tabular font-medium">{money(d.amount)}</span>, <SmallButton key="b" variant="outline" onClick={() => payDue(d)}>Pay early</SmallButton>]),
+            ]} />
         </Panel>
         <Panel title="Payment history" description="Every payment with its reference, for your records.">
           <Table head={['Date', 'Description', 'Method', 'Reference', 'Amount', 'Status']} empty="No payments yet."
@@ -167,7 +180,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
           <Table head={['Place', 'Dates', 'Nights', 'Paid', 'Status', '']} empty="No bookings yet."
             rows={view.bookings.map(b => {
               const l = listing(b.listingId);
-              return [<Link key="l" href={`/properties/${b.listingId}`} className="font-medium hover:underline">{l?.title}</Link>, `${shortDate(b.checkIn)} – ${shortDate(b.checkOut)}`, b.nights,
+              return [<Link key="l" href={`/properties/${b.listingId}`} className="font-medium hover:underline">{l?.title}</Link>, `${shortDate(b.checkIn)} to ${shortDate(b.checkOut)}`, b.nights,
                 <span key="p" className="tabular">{money(b.paid)} <span className="text-muted-foreground">/ {money(b.total)}</span></span>, <StatusPill key="s" status={b.status} />,
                 b.paid < b.total ? <SmallButton key="b" onClick={() => payDue({ key: b.id, label: 'Hotel balance', place: l?.title ?? '', amount: b.total - b.paid, due: b.checkIn, pay: m => run({ type: 'payBookingBalance', bookingId: b.id, method: m }, { quiet: true }) })}>Pay balance</SmallButton> : null];
             })} />
@@ -208,6 +221,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
       )}
       <TopUpDialog open={topUp} onClose={() => setTopUp(false)} />
       {lease && <ReportRepair open={report} onClose={() => setReport(false)} listingId={lease.listingId} />}
+      {tab === 'verify' && <VerificationPanel user={view.user} />}
     </Shell>
   );
 }

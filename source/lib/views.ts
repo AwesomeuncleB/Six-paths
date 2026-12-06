@@ -22,7 +22,13 @@ export function dashboardView(s: Store, u: User) {
   if (u.role === 'agent') {
     const listings = s.listings.filter(l => l.agentId === u.id);
     const ids = new Set(listings.map(l => l.id));
-    return { ...base, role: 'agent' as const, listings, commissions: s.commissions.filter(c => c.agentId === u.id), leads: s.leads.filter(l => ids.has(l.listingId)) };
+    const nameOf = (id: string) => s.users.find(x => x.id === id)?.name ?? 'Client';
+    // Who is in each of their spaces: names and dates only, no contact details.
+    const occupants = [
+      ...s.leases.filter(x => ids.has(x.listingId) && x.status === 'Active').map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
+      ...s.purchases.filter(x => ids.has(x.listingId)).map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
+    ];
+    return { ...base, role: 'agent' as const, listings, occupants, commissions: s.commissions.filter(c => c.agentId === u.id), leads: s.leads.filter(l => ids.has(l.listingId)) };
   }
   if (u.role === 'repairer') {
     const jobs = s.repairs.filter(r => r.repairerId === u.id);

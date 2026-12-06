@@ -67,5 +67,12 @@ export async function sessionUserId() {
 export function publicUser(u: User): PublicUser {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { passwordHash, salt, ...rest } = u;
-  return rest;
+  if (!u.verification) return rest;
+  // Strip one-time code hashes: they must never reach the browser.
+  const verification = Object.fromEntries(Object.entries(u.verification).map(([k, c]) => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { codeHash, codeExpires, ...safe } = c!;
+    return [k, safe];
+  }));
+  return { ...rest, verification };
 }

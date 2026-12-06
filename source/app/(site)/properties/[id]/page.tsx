@@ -1,14 +1,15 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ArrowLeft, Bath, BedDouble, Check, FileText, MapPin, Maximize, ShieldCheck, Users } from 'lucide-react';
 import { BookingPanel } from '@/components/site/booking-panel';
 import { EnquiryForm } from '@/components/site/enquiry-form';
 import { ListingCard, StatusPill } from '@/components/site/listing-card';
-import { Photo } from '@/components/site/photo';
+import { Gallery } from '@/components/site/gallery';
 import { categoryOf, flowOf } from '@/lib/catalog';
 import { currentUser } from '@/lib/session';
 import { getStore } from '@/lib/store';
 import { publicListings } from '@/lib/views';
+import { isVerified } from '@/lib/verification';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,10 +22,21 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const store = await getStore();
-  const listing = publicListings(store).find(l => l.id === id);
-  if (!listing) notFound();
   const session = await currentUser();
-  const viewer = session ? { role: session.user.role, wallet: session.user.wallet } : null;
+  const me = session?.user;
+  const found = store.listings.find(l => l.id === id);
+  // Admins and the listing's own agent manage it from their dashboard, not the client page.
+  if (found && me && (me.role === 'admin' || found.agentId === me.id)) redirect(`/dashboard?tab=listings&listing=${found.id}`);
+  const listing = found && found.status !== 'Pending approval' ? found : null;
+  if (!listing) notFound();
+  const viewer = me ? { role: me.role, wallet: me.wallet, verified: isVerified(me) } : null;
+  const lease = me && store.leases.find(x => x.listingId === listing.id && x.tenantId === me.id && x.status === 'Active');
+  const purchase = me && store.purchases.find(x => x.listingId === listing.id && x.userId === me.id);
+  const nextBill = lease ? store.bills.filter(b => b.listingId === listing.id && b.userId === me!.id && b.status === 'Due').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0] : undefined;
+  const mine = lease
+    ? { kind: 'lease' as const, start: lease.start, end: lease.end, next: nextBill ? { label: nextBill.label, amount: nextBill.amount, due: nextBill.dueDate } : null }
+    : purchase ? { kind: 'purchase' as const, status: purchase.status, paid: purchase.schedule.filter(x => x.status === 'Paid').reduce((t, x) => t + x.amount, 0), total: purchase.total }
+      : null;
   const agent = listing.agentId ? store.users.find(u => u.id === listing.agentId) : null;
   const c = categoryOf(listing.category);
   const flow = flowOf(listing);
@@ -42,9 +54,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       <Link href={`/properties?category=${listing.category}`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />{c.label}</Link>
       <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_380px]">
         <div className="min-w-0">
-          <div className="gold-frame overflow-hidden rounded-3xl bg-ink shadow-[0_40px_80px_-50px_rgba(12,11,9,0.7)]">
-            <Photo src={listing.image} category={listing.category} eager className="aspect-[16/10] w-full object-cover" />
-          </div>
+          <Gallery category={listing.category} images={[{ src: listing.image, label: listing.category === 'shortlet' ? 'Lounge' : 'Outside' }, ...(listing.gallery ?? [])]} />
           <div className="mt-6 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-ink px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-gold-light">{c.label}</span>
             <StatusPill status={listing.status} />
@@ -64,12 +74,12 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               <p className="text-muted-foreground">{agent ? 'Listing agent, verified by Six Paths' : 'Managed directly by Six Paths'}</p>
             </div>
           </div>
-          <section className="mt-8">
+          {!mine && <section className="mt-8">
             <h2 className="font-semibold">{flow === 'sale' ? 'Book an inspection or ask a question' : 'Ask a question'}</h2>
-            <div className="mt-3"><EnquiryForm listingId={listing.id} sale={flow === 'sale'} defaults={session ? { name: session.user.name, email: session.user.email, phone: session.user.phone } : undefined} /></div>
-          </section>
+            <div className="mt-3"><EnquiryForm listingId={listing.id} sale={flow === 'sale'} defaults={me ? { name: me.name, email: me.email, phone: me.phone } : undefined} /></div>
+          </section>}
         </div>
-        <aside className="lg:sticky lg:top-24 lg:self-start"><BookingPanel listing={listing} viewer={viewer} /></aside>
+        <aside className="lg:sticky lg:top-24 lg:self-start"><BookingPanel listing={listing} viewer={viewer} mine={mine} /></aside>
       </div>
       {similar.length > 0 && (
         <section className="mt-16">

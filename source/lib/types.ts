@@ -34,6 +34,8 @@ export type Listing = {
   maxGuests: number;
   /** Hotels: room type. Land: title document. */
   detail: string;
+  /** Inside photos (houses and shortlets). */
+  gallery?: { src: string; label: string }[];
   createdAt: string;
 };
 
@@ -47,11 +49,33 @@ export type User = {
   passwordHash: string;
   salt: string;
   wallet: number;
+  /** Agents only: an agent marketing for owners, or an owner listing their own property. */
+  lister?: 'agent' | 'owner';
+  verification?: Verification;
   /** Repairers only. */
   trade?: string;
   rating?: number;
   createdAt: string;
 };
+
+export type CheckId = 'email' | 'phone' | 'id' | 'address' | 'company' | 'authority' | 'ownership';
+export type CheckStatus = 'Not started' | 'Code sent' | 'Submitted' | 'Verified' | 'Rejected';
+export type Check = {
+  status: CheckStatus;
+  /** What the user entered, e.g. "NIN 1234 5678 901". */
+  details?: string;
+  /** Name of the uploaded file. */
+  file?: string;
+  /** Admin's reason when rejected. */
+  note?: string;
+  updatedAt: string;
+  /** One-time code hash and expiry. Never sent to the browser. */
+  codeHash?: string;
+  codeExpires?: string;
+  /** Wrong code entries since the last code was sent. */
+  attempts?: number;
+};
+export type Verification = Partial<Record<CheckId, Check>>;
 
 export type PublicUser = Omit<User, 'passwordHash' | 'salt'>;
 

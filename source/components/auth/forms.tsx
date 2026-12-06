@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { Building2, Eye, EyeOff, Hammer, KeyRound, LoaderCircle, UserRound } from 'lucide-react';
+import { Building2, Eye, EyeOff, Hammer, KeyRound, LoaderCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { postJson } from '@/lib/client';
 
 const input = 'mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-gold focus:ring-2 focus:ring-gold/30';
@@ -76,6 +76,7 @@ export function SignInForm({ demo, demoPassword }: { demo: { email: string; labe
 const roles = [
   { id: 'tenant', icon: UserRound, title: 'Client / tenant', detail: 'Rent, book, or buy' },
   { id: 'agent', icon: Building2, title: 'Agent / realtor', detail: 'List and earn commission' },
+  { id: 'owner', icon: KeyRound, title: 'Property owner', detail: 'List your own property' },
   { id: 'repairer', icon: Hammer, title: 'Repairer', detail: 'Take repair jobs' },
 ] as const;
 
@@ -111,7 +112,7 @@ export function SignUpForm() {
       <form className="mt-8 space-y-4" onSubmit={submit}>
         <fieldset>
           <legend className={label}>I am joining as</legend>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             {roles.map(r => (
               <label key={r.id} className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm transition-colors ${f.role === r.id ? 'border-gold bg-accent ring-1 ring-gold' : 'border-border bg-card hover:border-ink/30'}`}>
                 <input type="radio" name="role" className="sr-only" checked={f.role === r.id} onChange={() => setF({ ...f, role: r.id })} />
@@ -133,7 +134,12 @@ export function SignUpForm() {
           </label>
         )}
         <label className={label}>Password<PasswordInput required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /><span className="mt-1 block text-xs font-normal text-muted-foreground">At least 8 characters.</span></label>
-        {f.role === 'repairer' && <p className="flex gap-2 rounded-lg bg-muted p-3 text-xs text-muted-foreground"><KeyRound className="size-4 shrink-0" />Repairer accounts are reviewed by Six Paths before you can take jobs.</p>}
+        <p className="flex gap-2 rounded-lg bg-muted p-3 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0" />{{
+          tenant: 'Before you rent or buy, we will verify your email, phone and a government ID.',
+          agent: 'Before your listings go live, we will verify your email, phone, ID, address, agency details and written authority to market each property.',
+          owner: 'Before your listings go live, we will verify your email, phone, ID, address and proof of ownership.',
+          repairer: 'Repairer accounts are reviewed by Six Paths. We will verify your email, phone, ID and address before you take jobs.',
+        }[f.role as 'tenant']}</p>
         {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <button disabled={busy} className="btn-gold inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm disabled:opacity-60">{busy && <LoaderCircle className="size-4 animate-spin" />}Create account</button>
       </form>

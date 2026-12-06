@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePlans, stayQuote } from './catalog';
 import { gateway, newReference } from './gateway';
-import { pickPhoto } from './photos';
+import { hasInterior, interiorGallery, pickPhoto } from './photos';
+import { hashCode, messenger, newCode } from './messenger';
 import { AppError } from './store';
-import type { Listing, PaymentKind, PaymentMethod, Purchase, Store, User } from './types';
+import { checkDefs, isVerified, requiredChecks, verificationProgress, verifyReason } from './verification';
+import type { CheckId, Listing, PaymentKind, PaymentMethod, Purchase, Store, User } from './types';
 
 const id = z.string().trim().min(1).max(100);
 const method = z.enum(['card', 'transfer', 'ussd', 'wallet']);
@@ -40,11 +42,16 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('payCommission'), id }),
   z.object({ type: z.literal('payRepair'), id }),
   z.object({ type: z.literal('userStatus'), id, status: z.enum(['Active', 'Suspended']) }),
+  z.object({ type: z.literal('sendCode'), check: z.enum(['email', 'phone']) }),
+  z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
+  z.object({ type: z.literal('submitCheck'), check: z.enum(['id', 'address', 'company', 'authority', 'ownership']), details: text(300), file: text(200) }),
+  z.object({ type: z.literal('reviewCheck'), userId: id, check: z.enum(['email', 'phone', 'id', 'address', 'company', 'authority', 'ownership']), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
   z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100) }),
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
-export type ActionResult = { message: string; reference?: string };
+/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. */
+export type ActionResult = { message: string; reference?: string; failed?: boolean };
 
 function fail(m: string): never {
   throw new AppError(m);
@@ -52,6 +59,23 @@ function fail(m: string): never {
 const uid = () => crypto.randomUUID().slice(0, 12);
 const nowIso = () => new Date().toISOString();
 const addMonths = (iso: string, months: number) => { const d = new Date(iso); d.setMonth(d.getMonth() + months); return d.toISOString(); };
+
+/** Verification is open to accounts still waiting for approval, so they can get approved. */
+function needSelf(user: User | null): User {
+  if (!user) fail('Please sign in first.');
+  if (user!.status === 'Suspended') fail('Your account is suspended.');
+  if (user!.role === 'admin') fail('Admin accounts do not need verification.');
+  return user!;
+}
+
+function needVerified(u: User) {
+  if (!isVerified(u)) fail(`Please finish verifying your account before you ${verifyReason(u)}. Open Verification in your dashboard.`);
+}
+
+function setCheck(u: User, check: CheckId, patch: Partial<NonNullable<User['verification']>[CheckId]>) {
+  u.verification ??= {};
+  u.verification[check] = { status: 'Not started', ...u.verification[check], ...patch, updatedAt: nowIso() };
+}
 
 function notify(s: Store, userId: string, text: string) {
   s.notices.unshift({ id: uid(), userId, text, date: nowIso(), read: false });
@@ -112,6 +136,59 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       s.notices.forEach(n => { if (n.userId === u.id) n.read = true; });
       return { message: 'All caught up' };
     }
+    case 'sendCode': {
+      const u = needSelf(user);
+      const c = u.verification?.[a.check];
+      if (c?.status === 'Verified') fail('Already verified.');
+      // One code a minute at most.
+      if (c?.codeExpires && new Date(c.codeExpires).getTime() - Date.now() > 9 * 60_000) fail('A code was just sent. Wait a minute before asking for another.');
+      const code = newCode();
+      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, text: `Your Six Paths code is ${code}. It expires in 10 minutes.` });
+      if (!sent.ok) fail(sent.error);
+      setCheck(u, a.check, { status: 'Code sent', attempts: 0, codeHash: await hashCode(u.id, code), codeExpires: new Date(Date.now() + 10 * 60_000).toISOString() });
+      const where = a.check === 'email' ? u.email : u.phone;
+      return { message: messenger.simulated ? `Test mode: no ${a.check === 'email' ? 'email' : 'SMS'} was sent. Your code is ${code}.` : `Code sent to ${where}.` };
+    }
+    case 'confirmCode': {
+      const u = needSelf(user);
+      const c = u.verification?.[a.check];
+      if (!c?.codeHash || !c.codeExpires) fail('Ask for a code first.');
+      if (c.codeExpires < nowIso()) fail('That code has expired. Ask for a new one.');
+      if ((await hashCode(u.id, a.code)) !== c.codeHash) {
+        // Five wrong tries and the code is cancelled. The count must be saved, so this returns instead of throwing.
+        const attempts = (c.attempts ?? 0) + 1;
+        if (attempts >= 5) {
+          setCheck(u, a.check, { status: 'Not started', codeHash: undefined, codeExpires: undefined, attempts: 0 });
+          return { message: 'Too many wrong codes. That code is cancelled. Ask for a new one.', failed: true };
+        }
+        setCheck(u, a.check, { attempts });
+        return { message: `That code is not right. ${5 - attempts} tr${5 - attempts === 1 ? 'y' : 'ies'} left.`, failed: true };
+      }
+      setCheck(u, a.check, { status: 'Verified', codeHash: undefined, codeExpires: undefined, details: a.check === 'email' ? u.email : u.phone });
+      if (isVerified(u)) notify(s, u.id, 'Your account is fully verified.');
+      return { message: `${a.check === 'email' ? 'Email' : 'Phone number'} verified.` };
+    }
+    case 'submitCheck': {
+      const u = needSelf(user);
+      if (!requiredChecks(u).includes(a.check)) fail('This check is not needed for your account.');
+      if (u.verification?.[a.check]?.status === 'Verified') fail('Already verified.');
+      setCheck(u, a.check, { status: 'Submitted', details: a.details, file: a.file, note: undefined });
+      notifyAdmins(s, `${u.name} sent "${checkDefs[a.check].label}" for review.`);
+      return { message: 'Sent for review. We usually check documents within one working day.' };
+    }
+    case 'reviewCheck': {
+      need(user, 'admin');
+      const target = s.users.find(x => x.id === a.userId) ?? fail('User not found.');
+      const c = target.verification?.[a.check];
+      if (!c || c.status !== 'Submitted') fail('Nothing is waiting for review here.');
+      if (!a.approve && !a.note) fail('Give a reason so they know what to fix.');
+      setCheck(target, a.check, { status: a.approve ? 'Verified' : 'Rejected', note: a.approve ? undefined : a.note });
+      const label = checkDefs[a.check].label;
+      notify(s, target.id, a.approve ? `${label}: approved.` : `${label}: not approved. ${a.note}`);
+      if (a.approve && isVerified(target)) notify(s, target.id, 'Your account is fully verified.');
+      const p = verificationProgress(target);
+      return { message: `${label} ${a.approve ? 'approved' : 'rejected'}. ${target.name} has ${p.done} of ${p.total} checks done.` };
+    }
     case 'topUp': {
       const u = need(user);
       const reference = await charge(s, u, a.amount, a.method, 'wallet-topup', 'Wallet top-up', null);
@@ -120,6 +197,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
     }
     case 'rent': {
       const u = need(user, 'tenant');
+      needVerified(u);
       const l = getListing(s, a.listingId, 'rent');
       if (l.status !== 'Available') fail('This space is no longer available.');
       const q = rentQuote(l, a.plan);
@@ -128,17 +206,17 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const start = nowIso();
       s.leases.unshift({ id: uid(), listingId: l.id, tenantId: u.id, start, end: addMonths(start, 12), annualRent: l.price, plan: a.plan, status: 'Active' });
       for (let i = 1; i < plan.parts; i++) {
-        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent, months ${i * plan.months + 1}–${(i + 1) * plan.months}`, amount: l.price / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
+        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: l.price / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
       }
       l.status = 'Occupied';
       addCommission(s, l, `${categories.find(c => c.id === l.category)!.short} lease`, l.price, 'Due');
       notify(s, u.id, `Welcome home! Your lease for ${l.address} runs until ${new Date(addMonths(start, 12)).toLocaleDateString('en-GB')}.`);
       notifyAdmins(s, `${u.name} rented ${l.title} (${money(q.dueNow)} paid).`);
-      return { message: 'Payment successful. The space is yours.', reference };
+      return { message: `Payment confirmed. Your lease runs until ${new Date(addMonths(start, 12)).toLocaleDateString('en-GB')} and the space is now off the market.`, reference };
     }
     case 'renew': {
       const u = need(user, 'tenant');
-      const lease = s.leases.find(x => x.id === a.leaseId && x.tenantId === u.id) ?? fail('Lease not found.');
+      const lease = s.leases.find(x => x.id === a.leaseId && x.tenantId === u.id && x.status === 'Active') ?? fail('This lease has ended. Rent the space again if it is still available.');
       const l = getListing(s, lease.listingId);
       const q = rentQuote({ ...l, price: lease.annualRent }, a.plan, true);
       const plan = rentPlans.find(p => p.id === a.plan)!;
@@ -147,7 +225,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       lease.end = addMonths(start, 12);
       lease.plan = a.plan;
       for (let i = 1; i < plan.parts; i++) {
-        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent renewal, months ${i * plan.months + 1}–${(i + 1) * plan.months}`, amount: lease.annualRent / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
+        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent renewal, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: lease.annualRent / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
       }
       addCommission(s, l, 'Lease renewal', lease.annualRent, 'Due');
       notifyAdmins(s, `${u.name} renewed ${l.title}.`);
@@ -187,6 +265,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
     }
     case 'buy': {
       const u = need(user, 'tenant');
+      needVerified(u);
       const l = getListing(s, a.listingId, 'sale');
       if (l.status !== 'Available') fail('This property is no longer available.');
       const q = saleQuote(l, a.plan);
@@ -243,6 +322,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const r = s.repairs.find(x => x.id === a.id) ?? fail('Repair not found.');
       if (!['Reported', 'Declined'].includes(r.status)) fail('This repair is already assigned.');
       const rep = s.users.find(x => x.id === a.repairerId && x.role === 'repairer' && x.status === 'Active') ?? fail('Choose an active repairer.');
+      if (!isVerified(rep)) fail(`${rep.name} has not finished verification yet.`);
       r.repairerId = rep.id; r.cost = a.cost; r.status = 'Assigned'; r.history.push({ status: 'Assigned', date: nowIso() });
       const l = getListing(s, r.listingId);
       notify(s, rep.id, `New job: ${r.category.toLowerCase()} at ${l.address}${r.urgency === 'Urgent' ? ' (urgent)' : ''}.`);
@@ -295,6 +375,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const l: Listing = {
         ...input, category: input.category as Listing['category'], id: uid(),
         image: pickPhoto(input.category as Listing['category'], s.listings.filter(x => x.category === input.category).length),
+        gallery: hasInterior(input.category as Listing['category']) ? interiorGallery(s.listings.length) : undefined,
         agentId: u.role === 'agent' ? u.id : input.agentId || null,
         status: u.role === 'agent' ? 'Pending approval' : 'Available', featured: false, createdAt: nowIso(),
       };
@@ -306,6 +387,8 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       need(user, 'admin');
       const l = getListing(s, a.id);
       const wasPending = l.status === 'Pending approval';
+      const lister = l.agentId ? s.users.find(x => x.id === l.agentId) : null;
+      if (wasPending && a.status === 'Available' && lister && !isVerified(lister)) fail(`${lister.name} has not finished verification, so this listing cannot go live yet.`);
       l.status = a.status;
       if (wasPending && l.agentId) notify(s, l.agentId, `"${l.title}" is approved and now live.`);
       return { message: `Listing marked ${a.status.toLowerCase()}.` };

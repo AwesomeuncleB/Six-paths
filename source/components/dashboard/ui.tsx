@@ -164,10 +164,10 @@ export function SmallButton({ children, onClick, disabled, variant = 'gold' }: {
   return <button disabled={disabled} onClick={onClick} className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium disabled:opacity-50 ${v}`}>{children}</button>;
 }
 
-export function Modal({ open, onClose, title, description, children }: { open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode }) {
+export function Modal({ open, onClose, title, description, children, wide }: { open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; wide?: boolean }) {
   return (
     <Dialog open={open} onOpenChange={v => !v && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={`max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)] ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}>
         <DialogHeader><DialogTitle>{title}</DialogTitle>{description && <DialogDescription>{description}</DialogDescription>}</DialogHeader>
         {children}
       </DialogContent>

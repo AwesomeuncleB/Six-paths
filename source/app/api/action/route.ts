@@ -9,6 +9,7 @@ export async function POST(request: Request) {
     const action = actionSchema.parse(await request.json());
     const userId = await sessionUserId();
     const result = await updateStore(s => runAction(s, userId, action));
+    if (result.failed) return Response.json({ error: result.message }, { status: 400 });
     return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     if (error instanceof z.ZodError) return Response.json({ error: 'Check the form fields and try again.' }, { status: 400 });

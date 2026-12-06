@@ -1,7 +1,9 @@
 'use client';
-import Link from 'next/link';
 import { useState } from 'react';
-import { BadgePercent, Building2, CheckCircle2, Clock, Coins, LayoutGrid, MessageSquare, Plus } from 'lucide-react';
+import { BadgePercent, Building2, CheckCircle2, Clock, Coins, LayoutGrid, MessageSquare, Plus, ShieldCheck } from 'lucide-react';
+import { VerificationPanel, VerifyBanner } from './verify';
+import { verificationProgress } from '@/lib/verification';
+import { ListingSheet, useListingParam } from './listing-sheet';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, money, shortDate } from '@/lib/catalog';
@@ -15,7 +17,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
   const earned = sum('Paid'), due = sum('Due'), pending = sum('Pending');
   const live = view.listings.filter(l => l.status !== 'Pending approval');
   const newLeads = view.leads.filter(l => l.status === 'New').length;
-  const title = (id: string) => view.listings.find(l => l.id === id)?.title ?? '—';
+  const title = (id: string) => view.listings.find(l => l.id === id)?.title ?? 'Removed listing';
   const { commissionTotal, agentShare } = view.settings;
 
   const items: NavItem[] = [
@@ -23,12 +25,16 @@ export function AgentDashboard({ view }: { view: AgentView }) {
     { id: 'listings', label: 'My listings', icon: Building2 },
     { id: 'commission', label: 'Commission', icon: Coins },
     { id: 'leads', label: 'Enquiries', icon: MessageSquare, badge: newLeads },
+    { id: 'verify', label: 'Verification', icon: ShieldCheck, badge: verificationProgress(view.user).total - verificationProgress(view.user).done },
   ];
   const [tab, setTab] = useTab(items);
   const [adding, setAdding] = useState(false);
+  const [openId, openListing, closeListing] = useListingParam();
+  const opened = view.listings.find(l => l.id === openId);
+  const occupant = opened && view.occupants.find(o => o.listingId === opened.id);
 
   const listingRows = (list: AgentView['listings']) => list.map(l => [
-    <Link key="t" href={`/properties/${l.id}`} className="font-medium hover:underline">{l.title}</Link>,
+    <button key="t" onClick={() => openListing(l.id)} className="text-left font-medium hover:underline">{l.title}</button>,
     categoryOf(l.category).label,
     <span key="p" className="tabular">{money(l.price)}<span className="text-muted-foreground"> {categoryOf(l.category).unit}</span></span>,
     <StatusPill key="s" status={l.status} />,
@@ -43,6 +49,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       actions={<SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>}>
 
       {tab === 'overview' && <>
+        <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat tone="dark" icon={CheckCircle2} label="Commission earned" value={money(earned)} hint="Paid to your bank" />
           <Stat icon={Coins} label="Commission due" value={money(due)} hint="Deal closed, payout pending" />
@@ -93,12 +100,21 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       {tab === 'leads' && (
         <Panel title="Enquiries on your listings" description="Call back new enquiries quickly. Mark them so you know where each one stands.">
           <Table head={['Date', 'Name', 'Contact', 'Property', 'Message', 'Status']} empty="No enquiries yet."
-            rows={view.leads.map(l => [shortDate(l.createdAt), l.name, <span key="c" className="text-xs">{l.phone}<br />{l.email}</span>, title(l.listingId), <span key="m" className="line-clamp-2 max-w-[220px] text-muted-foreground">{l.message || '—'}</span>,
+            rows={view.leads.map(l => [shortDate(l.createdAt), l.name, <span key="c" className="text-xs">{l.phone}<br />{l.email}</span>, title(l.listingId), <span key="m" className="line-clamp-2 max-w-[220px] text-muted-foreground">{l.message || 'No message'}</span>,
               <select key="s" disabled={busy} value={l.status} onChange={e => run({ type: 'leadStatus', id: l.id, status: e.target.value as 'New' })} className="h-8 rounded-lg border border-input bg-card px-2 text-xs">{['New', 'Contacted', 'Closed'].map(s => <option key={s}>{s}</option>)}</select>])} />
         </Panel>
       )}
 
       <ListingForm open={adding} onClose={() => setAdding(false)} />
+      <ListingSheet listing={opened} onClose={closeListing} facts={opened ? [
+        ['Type', categoryOf(opened.category).label],
+        ['Enquiries', `${view.leads.filter(x => x.listingId === opened.id && x.status === 'New').length} new, ${view.leads.filter(x => x.listingId === opened.id).length} in total`],
+        [opened.category === 'house-sale' || opened.category === 'land' ? 'Buyer' : 'Tenant', occupant?.name ?? 'None yet'],
+        ['Occupied until', occupant?.until ? shortDate(occupant.until) : 'Not set'],
+        ['Your commission', money(view.commissions.filter(c => c.listingId === opened.id).reduce((t, c) => t + c.agentAmount, 0))],
+        ['Listed', shortDate(opened.createdAt)],
+      ] : []} />
+      {tab === 'verify' && <VerificationPanel user={view.user} />}
     </Shell>
   );
 }

@@ -10,8 +10,10 @@ Every demo account uses the same password: `Demo@1234`
 | Agent (second) | ibrahim@sixpaths.demo | A second agent, for comparing commission |
 | Repairer | repairer@sixpaths.demo | Plumbing jobs, scheduling, payouts |
 | Repairer (second) | chidi@sixpaths.demo | Electrical repairer |
-| Repairer (pending) | fatima@sixpaths.demo | Awaiting admin approval |
+| Repairer (pending) | fatima@sixpaths.demo | Awaiting admin approval, with ID and address documents waiting for review |
 | Admin | admin@sixpaths.demo | Everything: approvals, repairs, payouts, people, commission settings |
+
+All demo accounts except Fatima are already verified. Create a new account to try verification from the start.
 
 The sign-in page also has one-click buttons for these accounts.
 Before going live, set `HIDE_DEMO_ACCOUNTS=1` to hide those buttons, and delete or suspend the demo accounts.

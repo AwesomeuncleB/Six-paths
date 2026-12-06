@@ -40,8 +40,7 @@ export default async function HomePage() {
         <img src={HERO} alt="" className="slow-zoom absolute inset-0 h-full w-full object-cover" />
         <div className="hero-shade absolute inset-0" />
         <div className="relative mx-auto w-full max-w-7xl px-4 pb-14 pt-36 sm:px-6 md:pb-20">
-          <p className="eyebrow eyebrow-line fade-up text-gold-light">Six Paths Assets Ltd</p>
-          <h1 className="font-display fade-up d1 mt-6 max-w-3xl text-5xl leading-[1.02] font-medium sm:text-6xl lg:text-7xl">
+          <h1 className="font-display fade-up d1 max-w-3xl text-5xl leading-[1.02] font-medium sm:text-6xl lg:text-7xl">
             Find the space that <em className="gold-shimmer not-italic sm:italic">defines</em> you.
           </h1>
           <p className="fade-up d2 mt-6 max-w-xl text-lg leading-relaxed text-white/75">

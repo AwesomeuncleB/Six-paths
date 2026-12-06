@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BedDouble, Bath, Maximize, MapPin, Users } from 'lucide-react';
+import { BedDouble, Bath, Camera, Maximize, MapPin, Users } from 'lucide-react';
 import { categoryOf, compactMoney, flowOf, money } from '@/lib/catalog';
 import type { Listing } from '@/lib/types';
 import { Photo } from './photo';
@@ -31,6 +31,7 @@ export function ListingCard({ listing: l }: { listing: Listing }) {
         <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-gold-light">{c.label}</span>
         <span className="absolute right-4 top-4">{l.status !== 'Available' ? <StatusPill status={l.status} /> : <span className="glass rounded-full px-3 py-1 text-[0.62rem] uppercase tracking-[0.14em] text-white/90">{flow === 'sale' ? 'Plans available' : flow === 'rent' ? 'Flexible rent' : 'Instant booking'}</span>}</span>
         <p className="font-display tabular absolute inset-x-4 bottom-4 whitespace-nowrap text-2xl leading-none text-white">{l.price >= 1e7 ? compactMoney(l.price) : money(l.price)}<span className="ml-1.5 font-sans text-xs text-white/70">{c.unit}</span></p>
+        {!!l.gallery?.length && <span className="absolute bottom-4 right-4 inline-flex items-center gap-1 text-xs text-white/85"><Camera className="size-3.5" />{l.gallery.length + 1}</span>}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-5">
         <h3 className="font-display line-clamp-2 text-lg font-medium leading-snug transition-colors group-hover:text-gold-dark">{l.title}</h3>

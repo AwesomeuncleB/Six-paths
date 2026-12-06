@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
-import { BadgeCheck, CalendarCheck, Coins, Hammer, Inbox, MapPin, Phone, Star, Wallet, Wrench } from 'lucide-react';
+import { BadgeCheck, CalendarCheck, Coins, Hammer, Inbox, MapPin, Phone, ShieldCheck, Star, Wallet, Wrench } from 'lucide-react';
+import { VerificationPanel, VerifyBanner } from './verify';
+import { verificationProgress } from '@/lib/verification';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
 import { DAY, money, shortDate } from '@/lib/catalog';
@@ -23,6 +25,7 @@ export function RepairerDashboard({ view }: { view: RepairerView }) {
   const items: NavItem[] = [
     { id: 'jobs', label: 'Jobs', icon: Wrench, badge: offers.length },
     { id: 'earnings', label: 'Earnings', icon: Wallet },
+    { id: 'verify', label: 'Verification', icon: ShieldCheck, badge: verificationProgress(view.user).total - verificationProgress(view.user).done },
   ];
   const [tab, setTab] = useTab(items);
   const [accepting, setAccepting] = useState<string | null>(null);
@@ -61,11 +64,12 @@ export function RepairerDashboard({ view }: { view: RepairerView }) {
 
   return (
     <Shell user={view.user} notices={view.notices} items={items} tab={tab} setTab={setTab}
-      title={tab === 'jobs' ? `Hello, ${view.user.name.split(' ')[0]}` : 'Earnings'}
+      title={tab === 'jobs' ? `Hello, ${view.user.name.split(' ')[0]}` : items.find(i => i.id === tab)!.label}
       subtitle={`${view.user.trade ?? 'Repairs'} · contracted by Six Paths`}>
       {pending && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Your account is under review.</strong> Six Paths checks every repairer before assigning jobs. We will notify you once you are approved.</div>}
 
       {tab === 'jobs' && <>
+        <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat tone="dark" icon={Inbox} label="New job offers" value={offers.length} hint="Accept or decline" />
           <Stat icon={Wrench} label="Active jobs" value={active.length} hint={`${waiting.length} awaiting confirmation`} />
@@ -104,6 +108,7 @@ export function RepairerDashboard({ view }: { view: RepairerView }) {
         <label className={labelClass}>Visit date<input type="date" min={new Date().toISOString().slice(0, 10)} value={date} onChange={e => setDate(e.target.value)} className={fieldClass} /></label>
         <SmallButton disabled={busy} onClick={async () => { if (await run({ type: 'repairStep', id: accepting!, to: 'Accepted', scheduledFor: date })) setAccepting(null); }}>Accept job</SmallButton>
       </Modal>
+      {tab === 'verify' && <VerificationPanel user={view.user} />}
     </Shell>
   );
 }
