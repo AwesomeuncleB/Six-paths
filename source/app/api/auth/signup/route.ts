@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import { hashPassword, setSession } from '@/lib/auth';
+import { AppError, updateStore } from '@/lib/store';
+
+const schema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email().max(200),
+  phone: z.string().trim().min(7).max(30),
+  password: z.string().min(8, 'Use at least 8 characters.').max(200),
+  role: z.enum(['tenant', 'agent', 'repairer']),
+  trade: z.string().trim().max(60).optional(),
+});
+
+export async function POST(request: Request) {
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return Response.json({ error: 'Request not allowed' }, { status: 403 });
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? 'Check the form and try again.' }, { status: 400 });
+  const input = parsed.data;
+  if (input.role === 'repairer' && !input.trade) return Response.json({ error: 'Choose your trade.' }, { status: 400 });
+  const { hash, salt } = await hashPassword(input.password);
+  try {
+    const user = await updateStore(s => {
+      if (s.users.some(u => u.email.toLowerCase() === input.email)) throw new AppError('An account with this email already exists. Sign in instead.');
+      // Repairers are vetted before they can take jobs; tenants and agents can start right away.
+      const u = {
+        id: 'u-' + crypto.randomUUID().slice(0, 10), name: input.name, email: input.email, phone: input.phone, role: input.role,
+        status: input.role === 'repairer' ? ('Pending' as const) : ('Active' as const), passwordHash: hash, salt, wallet: 0,
+        trade: input.role === 'repairer' ? input.trade : undefined, rating: input.role === 'repairer' ? 0 : undefined, createdAt: new Date().toISOString(),
+      };
+      s.users.push(u);
+      const roleName = { tenant: 'client', agent: 'agent', repairer: 'repairer' }[input.role];
+      s.users.filter(a => a.role === 'admin').forEach(a => s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId: a.id, text: `New ${roleName} account: ${u.name}${u.status === 'Pending' ? ' (needs approval)' : ''}.`, date: u.createdAt, read: false }));
+      return u;
+    });
+    await setSession(user.id);
+    return Response.json({ ok: true, role: user.role });
+  } catch (e) {
+    if (e instanceof AppError) return Response.json({ error: e.message }, { status: 409 });
+    console.error('Sign-up failed', e);
+    return Response.json({ error: 'We could not create your account. Please try again.' }, { status: 500 });
+  }
+}

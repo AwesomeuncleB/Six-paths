@@ -1,0 +1,34 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import type { Action, ActionResult } from './actions';
+
+export async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error || 'Something went wrong. Please try again.');
+  return data as T;
+}
+
+/** Run a server action, toast the outcome and refresh server data. */
+export function useAction() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  async function run(action: Action, opts: { quiet?: boolean } = {}): Promise<ActionResult | null> {
+    if (busy) return null;
+    setBusy(true);
+    try {
+      const result = await postJson<ActionResult>('/api/action', action);
+      if (!opts.quiet) toast.success(result.message);
+      router.refresh();
+      return result;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Something went wrong.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { run, busy };
+}

@@ -1,0 +1,122 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { makeSeed, STORE_VERSION } from './seed';
+import type { Store } from './types';
+
+/**
+ * Whole-app state lives in one JSON document, saved in the first backend that is available:
+ * 1. Cloudflare D1 (`workspace` table) when running on Cloudflare Workers.
+ * 2. Upstash Redis / Vercel KV when its REST URL and token are set. Use this on Vercel:
+ *    serverless functions do not share memory or temp files, so without it data will not persist.
+ * 3. A temp file plus process memory, for local development.
+ */
+const KEY = `sixpaths:store:v${STORE_VERSION}`;
+const TMP_FILE = path.join(process.env.TMPDIR || process.env.TEMP || '/tmp', `sixpaths_store_v${STORE_VERSION}.json`);
+
+type Snapshot = { data: Store; revision: number };
+// Shared through globalThis so every route in the same process sees one copy.
+const g = globalThis as unknown as { __sixpathsStore?: Snapshot | null };
+
+async function cloudflareDb() {
+  try {
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore only resolvable inside Cloudflare Workers
+    const cf = await import('cloudflare:workers');
+    return cf.env?.DB || null;
+  } catch {
+    return null;
+  }
+}
+
+function redisConfig() {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+}
+
+async function redis(cmd: (string | number)[]) {
+  const cfg = redisConfig()!;
+  const r = await fetch(cfg.url, { method: 'POST', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(cmd), cache: 'no-store' });
+  const body = (await r.json()) as { result?: unknown; error?: string };
+  if (!r.ok || body.error) throw new Error(`Redis error: ${body.error ?? r.status}`);
+  return body.result;
+}
+
+// Saves only if the revision has not moved since it was read.
+const CAS_SCRIPT = "if tonumber(redis.call('GET', KEYS[2]) or '0') ~= tonumber(ARGV[2]) then return 0 end redis.call('SET', KEYS[1], ARGV[1]) redis.call('INCR', KEYS[2]) return 1";
+
+async function read(): Promise<Snapshot> {
+  const db = await cloudflareDb();
+  if (db) {
+    type Row = { data: string; revision: number };
+    let row = await db.prepare('SELECT data, revision FROM workspace WHERE id = ?').bind(KEY).first<Row>();
+    if (!row) {
+      await db.prepare('INSERT OR IGNORE INTO workspace (id, data, revision) VALUES (?, ?, 0)').bind(KEY, JSON.stringify(await makeSeed())).run();
+      row = await db.prepare('SELECT data, revision FROM workspace WHERE id = ?').bind(KEY).first<Row>();
+    }
+    if (!row) throw new Error('Store could not be loaded');
+    return { data: JSON.parse(row.data) as Store, revision: row.revision };
+  }
+  if (redisConfig()) {
+    const [data, rev] = (await redis(['MGET', KEY, `${KEY}:rev`])) as [string | null, string | null];
+    if (data) return { data: JSON.parse(data) as Store, revision: Number(rev ?? 0) };
+    await redis(['SET', KEY, JSON.stringify(await makeSeed()), 'NX']);
+    const [seeded, seededRev] = (await redis(['MGET', KEY, `${KEY}:rev`])) as [string, string | null];
+    return { data: JSON.parse(seeded) as Store, revision: Number(seededRev ?? 0) };
+  }
+  try {
+    if (fs.existsSync(TMP_FILE)) {
+      const saved = JSON.parse(fs.readFileSync(TMP_FILE, 'utf-8')) as Snapshot;
+      if (saved.data?.version === STORE_VERSION) return saved;
+    }
+  } catch {
+    /* fall back to memory */
+  }
+  if (g.__sixpathsStore?.data.version !== STORE_VERSION) g.__sixpathsStore = { data: await makeSeed(), revision: 0 };
+  return structuredClone(g.__sixpathsStore);
+}
+
+async function write(data: Store, revision: number): Promise<boolean> {
+  const db = await cloudflareDb();
+  if (db) {
+    const r = await db.prepare('UPDATE workspace SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?').bind(JSON.stringify(data), KEY, revision).run();
+    return r.meta.changes === 1;
+  }
+  if (redisConfig()) {
+    return (await redis(['EVAL', CAS_SCRIPT, 2, KEY, `${KEY}:rev`, JSON.stringify(data), revision])) === 1;
+  }
+  let current = g.__sixpathsStore?.data.version === STORE_VERSION ? g.__sixpathsStore.revision : 0;
+  try {
+    if (fs.existsSync(TMP_FILE)) {
+      const saved = JSON.parse(fs.readFileSync(TMP_FILE, 'utf-8')) as Snapshot;
+      if (saved.data?.version === STORE_VERSION) current = saved.revision;
+    }
+  } catch {
+    /* use memory revision */
+  }
+  if (current !== revision) return false;
+  g.__sixpathsStore = { data, revision: revision + 1 };
+  try {
+    fs.writeFileSync(TMP_FILE, JSON.stringify(g.__sixpathsStore), 'utf-8');
+  } catch {
+    /* read-only filesystem: memory copy still works */
+  }
+  return true;
+}
+
+export async function getStore(): Promise<Store> {
+  return (await read()).data;
+}
+
+/** Read, change and save the store. Retries if another request saved in between. */
+export async function updateStore<T>(change: (s: Store) => T | Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, revision } = await read();
+    const result = await change(data);
+    if (await write(data, revision)) return result;
+  }
+  throw new AppError('The system is busy. Please try again.');
+}
+
+/** An error whose message is safe to show to the user. */
+export class AppError extends Error {}

@@ -1,0 +1,192 @@
+export type Role = 'tenant' | 'agent' | 'repairer' | 'admin';
+
+export type Category = 'house-sale' | 'house-rent' | 'shortlet' | 'hotel' | 'shop' | 'office' | 'land';
+
+/** How a listing is paid for. Each category maps to exactly one flow. */
+export type PayFlow = 'rent' | 'shortlet' | 'hotel' | 'sale';
+
+export type ListingStatus = 'Available' | 'Occupied' | 'Reserved' | 'Sold' | 'Pending approval' | 'Under maintenance';
+
+export type Listing = {
+  id: string;
+  category: Category;
+  title: string;
+  address: string;
+  area: string;
+  city: string;
+  /** Total price (sale/land), per year (rentals) or per night (shortlet/hotel). */
+  price: number;
+  beds: number;
+  baths: number;
+  /** Floor area in m², or plot area for land. */
+  size: number;
+  image: string;
+  amenities: string[];
+  description: string;
+  status: ListingStatus;
+  /** null when Six Paths handles the listing directly. */
+  agentId: string | null;
+  featured: boolean;
+  /** Rentals: yearly service charge. Shortlets: cleaning fee per stay. */
+  extraFee: number;
+  /** Rentals/shortlets: refundable caution deposit. */
+  deposit: number;
+  maxGuests: number;
+  /** Hotels: room type. Land: title document. */
+  detail: string;
+  createdAt: string;
+};
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: Role;
+  status: 'Active' | 'Pending' | 'Suspended';
+  passwordHash: string;
+  salt: string;
+  wallet: number;
+  /** Repairers only. */
+  trade?: string;
+  rating?: number;
+  createdAt: string;
+};
+
+export type PublicUser = Omit<User, 'passwordHash' | 'salt'>;
+
+export type PaymentMethod = 'card' | 'transfer' | 'ussd' | 'wallet';
+
+export type PaymentKind = 'rent' | 'shortlet' | 'hotel' | 'sale' | 'installment' | 'bill' | 'wallet-topup' | 'commission-payout' | 'repair-payout';
+
+export type Payment = {
+  id: string;
+  reference: string;
+  userId: string;
+  listingId: string | null;
+  kind: PaymentKind;
+  label: string;
+  amount: number;
+  method: PaymentMethod | 'payout';
+  status: 'Successful' | 'Pending' | 'Failed';
+  date: string;
+};
+
+export type Lease = {
+  id: string;
+  listingId: string;
+  tenantId: string;
+  start: string;
+  end: string;
+  annualRent: number;
+  plan: RentPlan;
+  status: 'Active' | 'Ended';
+};
+
+export type RentPlan = 'annual' | 'biannual' | 'quarterly';
+
+export type Booking = {
+  id: string;
+  listingId: string;
+  userId: string;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+  guests: number;
+  rooms: number;
+  total: number;
+  paid: number;
+  status: 'Confirmed' | 'Reserved' | 'Completed' | 'Cancelled';
+  createdAt: string;
+};
+
+export type SalePlan = 'outright' | 'installment-6' | 'installment-12';
+
+export type Purchase = {
+  id: string;
+  listingId: string;
+  userId: string;
+  plan: SalePlan;
+  total: number;
+  schedule: { id: string; label: string; due: string; amount: number; status: 'Paid' | 'Due' | 'Upcoming' }[];
+  status: 'Completed' | 'In progress';
+  createdAt: string;
+};
+
+export type Bill = {
+  id: string;
+  userId: string;
+  listingId: string;
+  label: string;
+  amount: number;
+  dueDate: string;
+  status: 'Due' | 'Paid';
+};
+
+export type RepairStatus = 'Reported' | 'Assigned' | 'Accepted' | 'In progress' | 'Completed' | 'Confirmed' | 'Declined';
+
+export type Repair = {
+  id: string;
+  listingId: string;
+  reportedBy: string;
+  category: string;
+  urgency: 'Normal' | 'Urgent';
+  description: string;
+  status: RepairStatus;
+  repairerId: string | null;
+  scheduledFor: string;
+  cost: number;
+  payout: 'Not due' | 'Due' | 'Paid';
+  history: { status: string; date: string }[];
+  createdAt: string;
+};
+
+export type Commission = {
+  id: string;
+  agentId: string | null;
+  listingId: string;
+  deal: string;
+  dealValue: number;
+  agentAmount: number;
+  companyAmount: number;
+  status: 'Pending' | 'Due' | 'Paid';
+  date: string;
+};
+
+export type Lead = {
+  id: string;
+  listingId: string;
+  name: string;
+  email: string;
+  phone: string;
+  message: string;
+  status: 'New' | 'Contacted' | 'Closed';
+  createdAt: string;
+};
+
+export type Notice = { id: string; userId: string; text: string; date: string; read: boolean };
+
+export type Settings = {
+  /** Total commission charged on a deal, in percent. */
+  commissionTotal: number;
+  /** Agent's share when the listing is under an agent, in percent of deal value. */
+  agentShare: number;
+  /** Six Paths' fee on repair jobs, in percent. Structure still to be decided. */
+  repairFee: number;
+};
+
+export type Store = {
+  version: number;
+  listings: Listing[];
+  users: User[];
+  payments: Payment[];
+  leases: Lease[];
+  bookings: Booking[];
+  purchases: Purchase[];
+  bills: Bill[];
+  repairs: Repair[];
+  commissions: Commission[];
+  leads: Lead[];
+  notices: Notice[];
+  settings: Settings;
+};

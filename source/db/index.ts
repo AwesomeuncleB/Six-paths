@@ -3,6 +3,7 @@ import * as schema from "./schema";
 export async function getDb() {
   try {
     // Dynamic import prevents module resolution errors during Vercel builds
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore
     const cf = await import("cloudflare:workers");
     if (!cf.env?.DB) {

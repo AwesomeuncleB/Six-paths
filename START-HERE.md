@@ -21,8 +21,8 @@ The source/README.md contains implementation details and the test command.
 
 ## Demo scope
 
-Includes searchable homes, property details, calculators, interest requests and owner, tenant, provider and admin demonstration views. Workspace records are stored in D1.
+Includes browsing and booking for houses (rent and sale), shortlets, hotel rooms, shop spaces, office spaces and land, with a separate payment flow for each. It also has sign-up and sign-in, and dashboards for tenants and clients, agents, repairers and admins. Demo logins are in DEMO-ACCOUNTS.md.
 
-Listings and account personas are sample data. Payments are simulated. Live payment processing, bank payouts, external messaging and identity verification are not connected.
+Listings and accounts are sample data. Payments run in test mode, so no real money moves. Payment gateway, bank payouts, external messaging and identity checks are not connected yet.
 
-No dependencies, private credentials or live database records are included in this download.
+On Vercel, connect Upstash Redis so data persists (see source/README.md).
