@@ -5,7 +5,7 @@ import { currentUser } from '@/lib/session';
 import { DEMO_PASSWORD, demoAccounts } from '@/lib/seed';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Sign in' };
+export const metadata = { title: 'Sign in', robots: { index: false, follow: true } };
 
 export default async function SignInPage() {
   if (await currentUser()) redirect('/dashboard');

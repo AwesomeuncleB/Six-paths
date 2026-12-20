@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { MapPin } from 'lucide-react';
 import { Modal } from './ui';
 import { Gallery } from '@/components/site/gallery';
+import { photosOf } from '@/lib/listing-photos';
 import { StatusPill } from '@/components/site/listing-card';
 import { categoryOf, money } from '@/lib/catalog';
 import type { Listing } from '@/lib/types';
@@ -30,7 +31,7 @@ export function ListingSheet({ listing: l, onClose, facts, children }: {
   return (
     <Modal open onClose={onClose} title={l.title} description={`${c.label} · ${l.city}`} wide>
       <div>
-        <Gallery category={l.category} images={[{ src: l.image, label: l.category === 'shortlet' ? 'Lounge' : 'Outside' }, ...(l.gallery ?? [])]} />
+        <Gallery images={photosOf(l)} />
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="font-display tabular text-2xl">{money(l.price)}<span className="ml-1 text-sm font-normal text-muted-foreground">{c.unit}</span></p>
           <StatusPill status={l.status} />

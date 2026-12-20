@@ -51,7 +51,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
 
   const side = (
     <div className="flex h-full flex-col gap-6 p-4">
-      <div className="px-2 pt-1"><Logo size="sm" tagline /></div>
+      <div className="px-2 pt-1"><Logo size="sm" /></div>
       {nav}
       <div className="mt-auto space-y-1">
         <Link href="/properties" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><ExternalLink className="size-4" />Browse listings</Link>
@@ -126,8 +126,6 @@ export function Stat({ label, value, hint, icon: Icon, tone = 'plain' }: { label
       </div>
       <p className={`font-display tabular mt-3 text-3xl ${tone === 'dark' ? 'text-gold-light' : ''}`}>{value}</p>
       {hint && <p className={`relative mt-1 text-xs ${tone === 'dark' ? 'text-white/55' : 'text-muted-foreground'}`}>{hint}</p>}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {tone === 'dark' && <img src="/logo-mark.png" alt="" className="pointer-events-none absolute -bottom-6 -right-4 w-28 opacity-[0.12]" />}
     </div>
   );
 }

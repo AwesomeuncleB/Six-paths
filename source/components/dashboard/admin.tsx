@@ -9,13 +9,15 @@ import { VerificationQueue } from './verify';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, compactMoney, daysBetween, flowOf, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
+import { planNow } from '@/lib/plans';
 import type { AdminView } from '@/lib/views';
 
 export function AdminDashboard({ view }: { view: AdminView }) {
   const { run, busy } = useAction();
   const user = (id: string | null) => view.users.find(u => u.id === id);
   const listing = (id: string | null) => view.listings.find(l => l.id === id);
-  const income = view.allPayments.filter(p => !['wallet-topup', 'commission-payout', 'repair-payout'].includes(p.kind));
+  const income = view.allPayments.filter(p => !['wallet-topup', 'commission-payout', 'repair-payout', 'subscription'].includes(p.kind));
+  const subscriptions = view.allPayments.filter(p => p.kind === 'subscription').reduce((s, p) => s + p.amount, 0);
   const revenue = income.reduce((s, p) => s + p.amount, 0);
   const companyCommission = view.commissions.filter(c => c.status !== 'Pending').reduce((s, c) => s + c.companyAmount, 0);
   const rentals = view.listings.filter(l => flowOf(l) === 'rent' && l.status !== 'Pending approval');
@@ -59,7 +61,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       {tab === 'overview' && <>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat tone="dark" icon={Banknote} label="Payments collected" value={compactMoney(revenue)} hint={`${income.length} client payments`} />
-          <Stat icon={Coins} label="Six Paths commission" value={compactMoney(companyCommission)} hint="Earned on closed deals" />
+          <Stat icon={Coins} label="Six Paths earnings" value={compactMoney(companyCommission + subscriptions)} hint={`${compactMoney(companyCommission)} commission, ${compactMoney(subscriptions)} subscriptions`} />
           <Stat icon={Home} label="Rental occupancy" value={`${rentals.length ? Math.round((occupied / rentals.length) * 100) : 0}%`} hint={`${occupied} of ${rentals.length} rentals let`} />
           <Stat icon={Wrench} label="Open repairs" value={openRepairs.length} hint={`${view.repairs.filter(r => r.status === 'Reported').length} need a repairer`} />
         </div>
@@ -135,7 +137,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       )}
 
       {tab === 'payouts' && <>
-        <Panel title="Agent commission due" description={`Agents receive ${view.settings.agentShare}% of deal value; Six Paths keeps ${view.settings.commissionTotal - view.settings.agentShare}%.`}>
+        <Panel title="Agent commission due" description={`Percentage plan: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`}>
           <Table head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', '']} empty="No commission due."
             rows={commissionsDue.map(c => [shortDate(c.date), user(c.agentId)?.name ?? '', listing(c.listingId)?.title ?? '', c.deal, <span key="a" className="tabular font-semibold">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>,
               <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payCommission', id: c.id })}>Pay out</SmallButton>])} />
@@ -154,7 +156,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       {tab === 'people' && (
         <Panel title="Accounts" description="Approve new repairers, or suspend an account.">
           <Table head={['Name', 'Role', 'Email', 'Phone', 'Status', '']} empty="No accounts."
-            rows={view.users.map(u => [<span key="n" className="font-medium">{u.name}</span>, <span key="r" className="capitalize">{u.role === 'tenant' ? 'Client' : u.role}{u.trade ? ` · ${u.trade}` : ''}</span>, u.email, u.phone, <StatusPill key="s" status={u.status} />,
+            rows={view.users.map(u => [<span key="n" className="font-medium">{u.name}</span>, <span key="r" className="capitalize">{u.role === 'tenant' ? 'Client' : u.role}{u.trade ? ` · ${u.trade}` : ''}{u.role === 'agent' && <span className="block text-xs normal-case text-muted-foreground">{planNow(u) === 'monthly' ? `Monthly plan until ${shortDate(u.subscription!.paidUntil)}` : 'Percentage plan'}</span>}</span>, u.email, u.phone, <StatusPill key="s" status={u.status} />,
               u.id === view.user.id ? null : u.status === 'Active' ? <SmallButton key="b" variant="outline" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Suspended' })}>Suspend</SmallButton>
                 : <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Active' })}>{u.status === 'Pending' ? 'Approve' : 'Reactivate'}</SmallButton>])} />
         </Panel>
@@ -166,8 +168,10 @@ export function AdminDashboard({ view }: { view: AdminView }) {
             <label className={labelClass}>Total commission (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.commissionTotal} onChange={e => setSettings({ ...settings, commissionTotal: Number(e.target.value) })} /></label>
             <label className={labelClass}>Agent&apos;s share (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.agentShare} onChange={e => setSettings({ ...settings, agentShare: Number(e.target.value) })} /></label>
             <label className={labelClass}>Repair fee (%)<input type="number" min={0} max={100} step={0.5} className={fieldClass} value={settings.repairFee} onChange={e => setSettings({ ...settings, repairFee: Number(e.target.value) })} /></label>
+            <label className={`${labelClass} sm:col-span-3`}>Monthly subscription for listers (₦)<input type="number" min={0} step="any" className={fieldClass} value={settings.subscriptionFee || ''} placeholder="Not set" onChange={e => setSettings({ ...settings, subscriptionFee: Number(e.target.value) })} /></label>
             <div className="rounded-xl bg-muted p-4 text-sm sm:col-span-3">
-              <p><strong>Agent-listed deals:</strong> agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
+              <p><strong>Monthly plan:</strong> {settings.subscriptionFee ? `listers pay ${money(settings.subscriptionFee)} a month and keep the full ${settings.commissionTotal}%.` : 'closed. Enter a price to open it.'}</p>
+              <p><strong>Percentage plan:</strong> agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
               <p><strong>Deals Six Paths handles directly:</strong> Six Paths gets {settings.commissionTotal}%.</p>
               <p><strong>Repairs:</strong> Six Paths keeps {settings.repairFee}% of each job fee (structure still to be decided).</p>
             </div>

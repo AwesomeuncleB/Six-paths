@@ -1,10 +1,12 @@
 'use client';
 import Link from 'next/link';
+import { listingPath } from '@/lib/urls';
 import { useState } from 'react';
 import { AlertTriangle, CalendarClock, CalendarDays, CreditCard, Home, LayoutGrid, Plus, Receipt, ShieldCheck, Wallet, Wrench } from 'lucide-react';
 import { VerificationPanel, VerifyBanner } from './verify';
 import { verificationProgress } from '@/lib/verification';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
+import { coverOf } from '@/lib/listing-photos';
 import { StatusPill } from '@/components/site/listing-card';
 import { PayDialog } from '@/components/site/pay-dialog';
 import { Photo } from '@/components/site/photo';
@@ -85,10 +87,10 @@ export function TenantDashboard({ view }: { view: TenantView }) {
           <Panel title="Property occupied" action={lease && <SmallButton variant="outline" onClick={() => setRenewOpen(true)}>Renew</SmallButton>}>
             {lease && home ? (
               <div className="flex flex-col gap-5 sm:flex-row">
-                <Photo src={home.image} category={home.category} className="h-36 w-full rounded-xl object-cover sm:w-48" />
+                <Photo src={coverOf(home)?.src} className="h-36 w-full rounded-xl object-cover sm:w-48" />
                 <div className="min-w-0 flex-1 space-y-3">
                   <div>
-                    <Link href={`/properties/${home.id}`} className="font-semibold hover:underline">{home.title}</Link>
+                    <Link href={listingPath(home)} className="font-semibold hover:underline">{home.title}</Link>
                     <p className="text-sm text-muted-foreground">{home.address}, {home.city}</p>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -109,7 +111,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
                 <Home className="mx-auto size-8 text-gold-dark" />
                 <p className="mt-2 font-medium">You are not renting with Six Paths yet</p>
                 <p className="text-sm text-muted-foreground">Find a home, shop or office and pay in the way that suits you.</p>
-                <Link href="/properties?category=house-rent" className="btn-gold mt-4 inline-flex h-9 items-center rounded-lg px-4 text-sm">Browse rentals</Link>
+                <Link href="/rent" className="btn-gold mt-4 inline-flex h-9 items-center rounded-lg px-4 text-sm">Browse rentals</Link>
               </div>
             )}
           </Panel>
@@ -180,7 +182,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
           <Table head={['Place', 'Dates', 'Nights', 'Paid', 'Status', '']} empty="No bookings yet."
             rows={view.bookings.map(b => {
               const l = listing(b.listingId);
-              return [<Link key="l" href={`/properties/${b.listingId}`} className="font-medium hover:underline">{l?.title}</Link>, `${shortDate(b.checkIn)} to ${shortDate(b.checkOut)}`, b.nights,
+              return [<Link key="l" href={l ? listingPath(l) : '/properties'} className="font-medium hover:underline">{l?.title}</Link>, `${shortDate(b.checkIn)} to ${shortDate(b.checkOut)}`, b.nights,
                 <span key="p" className="tabular">{money(b.paid)} <span className="text-muted-foreground">/ {money(b.total)}</span></span>, <StatusPill key="s" status={b.status} />,
                 b.paid < b.total ? <SmallButton key="b" onClick={() => payDue({ key: b.id, label: 'Hotel balance', place: l?.title ?? '', amount: b.total - b.paid, due: b.checkIn, pay: m => run({ type: 'payBookingBalance', bookingId: b.id, method: m }, { quiet: true }) })}>Pay balance</SmallButton> : null];
             })} />
@@ -200,7 +202,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
             </Panel>
           );
         })}
-        {!view.purchases.length && <Panel title="Property purchases"><p className="py-4 text-center text-sm text-muted-foreground">No purchases yet. <Link href="/properties?category=house-sale" className="text-gold-dark hover:underline">See houses for sale</Link> or <Link href="/properties?category=land" className="text-gold-dark hover:underline">land</Link>.</p></Panel>}
+        {!view.purchases.length && <Panel title="Property purchases"><p className="py-4 text-center text-sm text-muted-foreground">No purchases yet. <Link href="/buy" className="text-gold-dark hover:underline">See houses for sale</Link> or <Link href="/properties?category=land" className="text-gold-dark hover:underline">land</Link>.</p></Panel>}
       </>}
 
       {checkout && <PayDialog open onClose={() => setCheckout(null)} title={checkout.title} lines={checkout.lines} dueNow={checkout.dueNow} summary={checkout.summary} wallet={view.user.wallet} allowWallet={checkout.allowWallet ?? true} onPay={checkout.pay} />}

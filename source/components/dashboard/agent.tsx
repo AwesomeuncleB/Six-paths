@@ -1,7 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { BadgePercent, Building2, CheckCircle2, Clock, Coins, LayoutGrid, MessageSquare, Plus, ShieldCheck } from 'lucide-react';
+import { BadgePercent, Building2, CheckCircle2, Clock, Coins, CreditCard, LayoutGrid, MessageSquare, Plus, ShieldCheck } from 'lucide-react';
 import { VerificationPanel, VerifyBanner } from './verify';
+import { PlanPanel } from './plan';
+import { listerShare, planNow } from '@/lib/plans';
 import { verificationProgress } from '@/lib/verification';
 import { ListingSheet, useListingParam } from './listing-sheet';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
@@ -18,12 +20,15 @@ export function AgentDashboard({ view }: { view: AgentView }) {
   const live = view.listings.filter(l => l.status !== 'Pending approval');
   const newLeads = view.leads.filter(l => l.status === 'New').length;
   const title = (id: string) => view.listings.find(l => l.id === id)?.title ?? 'Removed listing';
-  const { commissionTotal, agentShare } = view.settings;
+  const { commissionTotal } = view.settings;
+  const plan = planNow(view.user);
+  const agentShare = listerShare(view.settings, plan);
 
   const items: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
     { id: 'listings', label: 'My listings', icon: Building2 },
     { id: 'commission', label: 'Commission', icon: Coins },
+    { id: 'plan', label: 'Plan and billing', icon: CreditCard },
     { id: 'leads', label: 'Enquiries', icon: MessageSquare, badge: newLeads },
     { id: 'verify', label: 'Verification', icon: ShieldCheck, badge: verificationProgress(view.user).total - verificationProgress(view.user).done },
   ];
@@ -63,6 +68,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
                 <BadgePercent className="size-8 text-gold-light" />
                 <p><span className="text-2xl font-bold text-gold-light">{agentShare}%</span> of every deal on your listings goes to you. Six Paths keeps {commissionTotal - agentShare}% (total {commissionTotal}%).</p>
               </div>
+              <p>You are on the <strong>{plan === 'monthly' ? 'monthly' : 'percentage'}</strong> plan. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
               <CommissionBar earned={earned} due={due} pending={pending} />
               <p className="text-muted-foreground">Commission is <strong>due</strong> when a lease or booking is paid, or when a buyer completes their payment plan. Six Paths pays due commission to your bank.</p>
             </div>
@@ -88,7 +94,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
           <Stat icon={Coins} label="Due to you" value={money(due)} />
           <Stat icon={Clock} label="Pending" value={money(pending)} />
         </div>
-        <Panel title="Commission ledger" description={`You receive ${agentShare}% of deal value; Six Paths keeps ${commissionTotal - agentShare}%.`}>
+        <Panel title="Commission ledger" description={`On your current plan, you receive ${agentShare}% of deal value. Six Paths keeps ${commissionTotal - agentShare}%.`}>
           <Table head={['Date', 'Property', 'Deal', 'Deal value', 'Your share', 'Status']} rows={commissionRows} empty="No commission yet." />
         </Panel>
         <Panel title="Payouts received">
@@ -114,6 +120,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
         ['Your commission', money(view.commissions.filter(c => c.listingId === opened.id).reduce((t, c) => t + c.agentAmount, 0))],
         ['Listed', shortDate(opened.createdAt)],
       ] : []} />
+      {tab === 'plan' && <PlanPanel view={view} />}
       {tab === 'verify' && <VerificationPanel user={view.user} />}
     </Shell>
   );

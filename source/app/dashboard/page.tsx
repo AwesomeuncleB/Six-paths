@@ -8,7 +8,7 @@ import { currentUser } from '@/lib/session';
 import { dashboardView } from '@/lib/views';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Dashboard' };
+export const metadata = { title: 'Dashboard', robots: { index: false, follow: false } };
 
 export default async function DashboardPage() {
   const session = await currentUser();

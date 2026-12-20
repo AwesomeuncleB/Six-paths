@@ -30,11 +30,21 @@ Email and phone use 6-digit codes that expire after 10 minutes, one code a minut
 
 ## Photos
 
-Listing photos are free stock images from Unsplash, loaded from their CDN (`lib/photos.ts`). If one fails to load, a local image is shown instead. Replace them with real photos of each property before launch.
+Listing photos are free stock images in `public/photos`, with sources in `../IMAGE_CREDITS.md`. `lib/listing-photos.ts` links each photo to its listing. A listing with no photo shows a house icon. Replace the stock photos with real photos of each property before launch.
+
+## Addresses and search engines
+
+- `lib/urls.ts` builds every public address: `/rent`, `/hotels/kaduna`, `/properties/3-bedroom-bungalow-barnawa-kaduna-l-rent-1`. The ID at the end finds the listing. A type and city page exists only with 2 or more available listings.
+- `proxy.ts` sends old addresses to the new ones in one step, and answers 410 for sold listings when the visitor is not signed in.
+- `lib/seo.ts` has the titles, descriptions, share images and structured data.
+- `scripts/share-images.mjs` runs before each build and makes the share images in `public/share`.
+- **Search engines skip the whole site until `SEARCH_INDEXING=on` is set.** Set it when the real listings are loaded, then deploy again. Set `NEXT_PUBLIC_SITE_URL` if the site gets its own domain.
 
 ## Commission
 
-The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. The repair fee defaults to 0% while that structure is being decided. All three rates can be changed under Admin → Settings.
+The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. Agents and property owners choose how they pay Six Paths (`lib/plans.ts`). On the percentage plan, the split above applies. On the monthly plan, they pay a fixed fee and keep the full commission. An admin sets the monthly price under Settings. Until then, the monthly plan is closed. There is no automatic charge: if a lister does not renew, the percentage plan applies again and the listings stay live.
+
+The repair fee defaults to 0% while that structure is being decided. All three rates can be changed under Admin → Settings.
 
 ## Accounts
 

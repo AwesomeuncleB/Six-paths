@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePlans, stayQuote } from './catalog';
 import { gateway, newReference } from './gateway';
-import { hasInterior, interiorGallery, pickPhoto } from './photos';
+import { canPayMonth, listerShare, planNow } from './plans';
 import { hashCode, messenger, newCode } from './messenger';
 import { AppError } from './store';
 import { checkDefs, isVerified, requiredChecks, verificationProgress, verifyReason } from './verification';
@@ -46,7 +46,8 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
   z.object({ type: z.literal('submitCheck'), check: z.enum(['id', 'address', 'company', 'authority', 'ownership']), details: text(300), file: text(200) }),
   z.object({ type: z.literal('reviewCheck'), userId: id, check: z.enum(['email', 'phone', 'id', 'address', 'company', 'authority', 'ownership']), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
-  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100) }),
+  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), subscriptionFee: z.number().min(0).max(50_000_000).optional() }),
+  z.object({ type: z.literal('payPlan'), amount: z.number().positive(), method: method.exclude(['wallet']) }),
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
@@ -97,8 +98,9 @@ async function charge(s: Store, user: User, amount: number, m: PaymentMethod, ki
 }
 
 function addCommission(s: Store, l: Listing, deal: string, value: number, status: 'Pending' | 'Due') {
-  const { commissionTotal, agentShare } = s.settings;
-  const agentPct = l.agentId ? Math.min(agentShare, commissionTotal) : 0;
+  const { commissionTotal } = s.settings;
+  // The lister's plan on the day of the deal sets the split.
+  const agentPct = l.agentId ? listerShare(s.settings, planNow(s.users.find(u => u.id === l.agentId))) : 0;
   s.commissions.unshift({
     id: uid(), agentId: l.agentId, listingId: l.id, deal, dealValue: value,
     agentAmount: Math.round((value * agentPct) / 100), companyAmount: Math.round((value * (commissionTotal - agentPct)) / 100),
@@ -374,8 +376,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const input = a.listing;
       const l: Listing = {
         ...input, category: input.category as Listing['category'], id: uid(),
-        image: pickPhoto(input.category as Listing['category'], s.listings.filter(x => x.category === input.category).length),
-        gallery: hasInterior(input.category as Listing['category']) ? interiorGallery(s.listings.length) : undefined,
+        image: '',
         agentId: u.role === 'agent' ? u.id : input.agentId || null,
         status: u.role === 'agent' ? 'Pending approval' : 'Available', featured: false, createdAt: nowIso(),
       };
@@ -408,10 +409,26 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       notify(s, target.id, a.status === 'Active' ? 'Your account is approved. Welcome to Six Paths.' : 'Your account has been suspended. Contact support.');
       return { message: `${target.name} is now ${a.status.toLowerCase()}.` };
     }
+    case 'payPlan': {
+      const u = need(user, 'agent');
+      const fee = s.settings.subscriptionFee ?? 0;
+      if (!fee) fail('The monthly plan is not open yet.');
+      if (a.amount !== fee) fail('The price has changed. Refresh the page and try again.');
+      if (!canPayMonth(u)) fail('This month is already paid.');
+      const now = nowIso();
+      const from = planNow(u, now) === 'monthly' ? u.subscription!.paidUntil : now;
+      const paidUntil = addMonths(from, 1);
+      const reference = await charge(s, u, fee, a.method, 'subscription', 'Monthly subscription', null);
+      u.subscription = { paidUntil };
+      const day = new Date(paidUntil).toLocaleDateString('en-GB');
+      notify(s, u.id, `Your monthly plan is paid until ${day}.`);
+      notifyAdmins(s, `${u.name} paid ${money(fee)} for the monthly plan.`);
+      return { message: `Your monthly plan is paid until ${day}.`, reference };
+    }
     case 'settings': {
       need(user, 'admin');
       if (a.agentShare > a.commissionTotal) fail("The agent's share cannot be more than the total commission.");
-      s.settings = { commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee };
+      s.settings = { commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, subscriptionFee: a.subscriptionFee ?? s.settings.subscriptionFee };
       return { message: 'Settings saved. They apply to new deals.' };
     }
   }

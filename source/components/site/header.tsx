@@ -1,60 +1,104 @@
 'use client';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { LayoutDashboard, Menu, X } from 'lucide-react';
-import { Logo } from './logo';
+import { usePathname, useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { ChevronDown, CircleUser, LayoutDashboard, LogOut, Menu, X } from 'lucide-react';
+import { Dialog } from 'radix-ui';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { postJson } from '@/lib/client';
 import { categories } from '@/lib/catalog';
+import type { Role } from '@/lib/types';
+import { browsePath, typeFromSlug } from '@/lib/urls';
+import { Logo } from './logo';
 
-export function SiteHeader({ user }: { user: { name: string } | null }) {
+export function SiteHeader({ user }: { user: { name: string; role: Role } | null }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
   const path = usePathname();
-  const params = useSearchParams();
-  const active = path.startsWith('/properties') ? params.get('category') ?? 'all' : '';
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 40);
-    on();
-    window.addEventListener('scroll', on, { passive: true });
-    return () => window.removeEventListener('scroll', on);
-  }, []);
-  const clear = path === '/' && !scrolled && !open;
+  const active = typeFromSlug(path.split('/')[1]);
+  // Visitors get the owner sign-up. Agents and admins go to their own listings. Other accounts cannot add a listing.
+  const listHref = !user ? '/signup?role=owner' : user.role === 'agent' || user.role === 'admin' ? '/dashboard?tab=listings' : null;
+
+  async function signOut() {
+    await postJson('/api/auth/signout', {});
+    setOpen(false);
+    router.push('/');
+    router.refresh();
+  }
+
   return (
-    <header className={`sticky top-0 z-40 text-white transition-[background-color,border-color] duration-300 ${clear ? 'border-b border-transparent bg-transparent' : 'border-b border-gold/15 bg-ink/90 backdrop-blur-xl'}`}>
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
+    <header className="on-dark sticky top-0 z-40 border-b border-ink-border bg-ink text-white">
+      <div className="page-width flex h-(--header-height) items-center gap-4">
         <Logo />
-        <nav aria-label="Categories" className="ml-2 hidden items-center gap-0.5 xl:flex">
-          {categories.map(c => (
-            <Link key={c.id} href={`/properties?category=${c.id}`} className={`relative px-3 py-2 text-[0.8rem] uppercase tracking-[0.14em] transition-colors after:absolute after:inset-x-3 after:-bottom-0.5 after:h-px after:origin-left after:bg-gold after:transition-transform ${active === c.id ? 'text-gold-light after:scale-x-100' : 'text-white/75 after:scale-x-0 hover:text-white hover:after:scale-x-100'}`}>{c.short}</Link>
-          ))}
+        <nav aria-label="Listing types" className="ml-2 hidden h-full lg:block">
+          <ul className="flex h-full">
+            {categories.map(c => (
+              <li key={c.id} className="h-full">
+                <Link
+                  href={browsePath({ category: c.id })}
+                  aria-current={active === c.id ? 'page' : undefined}
+                  className="focus-ring flex h-full items-center border-y-2 border-transparent px-3 text-nav transition-colors hover:text-gold-light aria-[current=page]:border-b-gold"
+                >
+                  {c.short}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </nav>
-        <div className="ml-auto hidden items-center gap-2 sm:flex">
-          {user ? (
-            <Link href="/dashboard" className="btn-gold inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full px-5 text-sm"><LayoutDashboard className="size-4" />My dashboard</Link>
-          ) : (
-            <>
-              <Link href="/signin" className="whitespace-nowrap rounded-full px-4 py-2 text-sm text-white/85 hover:text-white">Sign in</Link>
-              <Link href="/signup" className="btn-gold inline-flex h-10 items-center whitespace-nowrap rounded-full px-5 text-sm">Create account</Link>
-            </>
+        <div className="ml-auto flex items-center gap-2">
+          {!user && <Link href="/signin" className="focus-ring hidden min-h-11 items-center rounded-input px-3 text-nav transition-colors hover:text-gold-light sm:flex">Sign in</Link>}
+          {listHref && <Button asChild className="hidden sm:inline-flex"><Link href={listHref}>List a property</Link></Button>}
+          {user && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline-dark" className="hidden font-normal sm:inline-flex" aria-label={`Account menu for ${user.name}`}>
+                  <CircleUser strokeWidth={1.5} /><span className="max-w-32 truncate">{user.name.split(' ')[0]}</span><ChevronDown strokeWidth={1.5} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="w-56">
+                <DropdownMenuItem asChild><Link href="/dashboard"><LayoutDashboard strokeWidth={1.5} />My dashboard</Link></DropdownMenuItem>
+                <DropdownMenuItem onSelect={signOut}><LogOut strokeWidth={1.5} />Sign out</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <Dialog.Trigger className="focus-ring -mr-3 flex size-11 cursor-pointer items-center justify-center rounded-input lg:hidden" aria-label="Open menu"><Menu className="size-5" strokeWidth={1.5} /></Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Content aria-describedby={undefined} className="on-dark fixed inset-0 z-50 overflow-y-auto bg-ink text-white outline-none lg:hidden">
+                <Dialog.Title className="sr-only">Menu</Dialog.Title>
+                <div className="page-width flex h-(--header-height) items-center justify-between border-b border-ink-border">
+                  <span onClick={() => setOpen(false)}><Logo /></span>
+                  <Dialog.Close className="focus-ring -mr-3 flex size-11 cursor-pointer items-center justify-center rounded-input" aria-label="Close menu"><X className="size-5" strokeWidth={1.5} /></Dialog.Close>
+                </div>
+                <nav aria-label="Listing types" className="page-width py-4">
+                  <ul>
+                    {categories.map(c => (
+                      <li key={c.id}>
+                        <Link
+                          href={browsePath({ category: c.id })}
+                          onClick={() => setOpen(false)}
+                          aria-current={active === c.id ? 'page' : undefined}
+                          className="focus-ring flex min-h-12 items-center border-b border-ink-border text-base aria-[current=page]:border-gold aria-[current=page]:font-semibold"
+                        >
+                          {c.short}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+                <div className="page-width grid gap-3 pb-8 sm:hidden">
+                  {listHref && <Button asChild><Link href={listHref} onClick={() => setOpen(false)}>List a property</Link></Button>}
+                  {user ? <>
+                    <Button asChild variant="outline-dark"><Link href="/dashboard" onClick={() => setOpen(false)}>My dashboard</Link></Button>
+                    <Button variant="outline-dark" onClick={signOut}>Sign out</Button>
+                  </> : <Button asChild variant="outline-dark"><Link href="/signin" onClick={() => setOpen(false)}>Sign in</Link></Button>}
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
         </div>
-        <button className="ml-auto rounded-md p-2 text-white/85 sm:ml-0 xl:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? <X /> : <Menu />}
-        </button>
       </div>
-      {open && (
-        <div className="border-t border-white/10 px-4 pb-4 xl:hidden">
-          <nav aria-label="Categories" className="grid grid-cols-2 gap-1 py-3">
-            {categories.map(c => <Link key={c.id} onClick={() => setOpen(false)} href={`/properties?category=${c.id}`} className="rounded-lg px-3 py-2 text-sm text-white/85 hover:bg-white/5">{c.label}</Link>)}
-          </nav>
-          <div className="flex gap-2 sm:hidden">
-            {user ? <Link href="/dashboard" className="btn-gold flex h-10 flex-1 items-center justify-center rounded-full text-sm">My dashboard</Link> : <>
-              <Link href="/signin" className="flex h-10 flex-1 items-center justify-center rounded-full border border-white/20 text-sm">Sign in</Link>
-              <Link href="/signup" className="btn-gold flex h-10 flex-1 items-center justify-center rounded-full text-sm">Create account</Link>
-            </>}
-          </div>
-        </div>
-      )}
     </header>
   );
 }

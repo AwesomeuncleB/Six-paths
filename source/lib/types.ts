@@ -34,8 +34,6 @@ export type Listing = {
   maxGuests: number;
   /** Hotels: room type. Land: title document. */
   detail: string;
-  /** Inside photos (houses and shortlets). */
-  gallery?: { src: string; label: string }[];
   createdAt: string;
 };
 
@@ -52,6 +50,8 @@ export type User = {
   /** Agents only: an agent marketing for owners, or an owner listing their own property. */
   lister?: 'agent' | 'owner';
   verification?: Verification;
+  /** Agents and owners only: set once they have paid for a month. See lib/plans.ts. */
+  subscription?: { paidUntil: string; lapseNoted?: boolean };
   /** Repairers only. */
   trade?: string;
   rating?: number;
@@ -81,7 +81,7 @@ export type PublicUser = Omit<User, 'passwordHash' | 'salt'>;
 
 export type PaymentMethod = 'card' | 'transfer' | 'ussd' | 'wallet';
 
-export type PaymentKind = 'rent' | 'shortlet' | 'hotel' | 'sale' | 'installment' | 'bill' | 'wallet-topup' | 'commission-payout' | 'repair-payout';
+export type PaymentKind = 'rent' | 'shortlet' | 'hotel' | 'sale' | 'installment' | 'bill' | 'wallet-topup' | 'commission-payout' | 'repair-payout' | 'subscription';
 
 export type Payment = {
   id: string;
@@ -197,6 +197,8 @@ export type Settings = {
   agentShare: number;
   /** Six Paths' fee on repair jobs, in percent. Structure still to be decided. */
   repairFee: number;
+  /** Monthly price for listers who choose the subscription, in Naira. Not set or 0: the plan is closed. */
+  subscriptionFee?: number;
 };
 
 export type Store = {

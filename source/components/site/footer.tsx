@@ -1,32 +1,72 @@
 import Link from 'next/link';
+import { categories, cities } from '@/lib/catalog';
+import { company, contactRows } from '@/lib/company';
+import { gateway } from '@/lib/gateway';
+import { getStore } from '@/lib/store';
+import { browsePath, hasCityPage } from '@/lib/urls';
+import { publicListings } from '@/lib/views';
 import { Logo } from './logo';
-import { categories } from '@/lib/catalog';
 
-export function SiteFooter() {
+const companyLinks = [
+  { href: '/about', label: 'About' },
+  { href: '/signup?role=agent', label: 'List as an agent' },
+  { href: '/signup?role=repairer', label: 'Join as a repairer' },
+];
+const supportLinks = [
+  { href: '/help', label: 'Help' },
+  { href: '/contact', label: 'Contact' },
+  { href: '/saved', label: 'Saved listings' },
+  { href: '/signin', label: 'Sign in' },
+  { href: '/terms', label: 'Terms' },
+  { href: '/privacy', label: 'Privacy' },
+];
+
+function Column({ title, links, className }: { title: string; links: { href: string; label: string }[]; className?: string }) {
   return (
-    <footer className="grain relative overflow-hidden bg-ink text-white/70">
-      <div className="gold-rule" />
-      <div className="relative mx-auto grid max-w-7xl gap-12 px-4 py-20 sm:px-6 md:grid-cols-[1.6fr_1fr_1fr]">
-        <div>
-          <Logo size="md" tagline />
-          <p className="font-display mt-6 max-w-sm text-2xl leading-snug text-white">Every path to your next space.</p>
-          <p className="mt-3 max-w-sm text-sm">Real estate, development, management and consultation. Find a home, a shop, an office or land, and pay your way.</p>
+    <nav aria-label={title} className={className}>
+      <h2 className="text-base font-semibold text-white">{title}</h2>
+      <ul className="mt-2">
+        {links.map(l => <li key={l.href}><Link href={l.href} className="focus-ring inline-flex min-h-11 items-center rounded-input py-2 underline-offset-4 hover:text-white hover:underline">{l.label}</Link></li>)}
+      </ul>
+    </nav>
+  );
+}
+
+export async function SiteFooter() {
+  const available = publicListings(await getStore()).filter(l => l.status === 'Available');
+  const places = categories.flatMap(c => cities
+    .filter(city => hasCityPage(available, c.id, city))
+    .map(city => ({ href: browsePath({ category: c.id, city }), label: `${c.label} in ${city}` })));
+
+  return (
+    <footer className="on-dark bg-ink text-cream-2">
+      <div className="page-width py-(--section-space)">
+        <div className="border-b border-ink-border pb-8">
+          <Logo />
+          <p className="mt-2 max-w-xl">{company.tagline}</p>
         </div>
-        <div>
-          <p className="eyebrow mb-3 text-gold">Explore</p>
-          <ul className="space-y-2 text-sm">{categories.map(c => <li key={c.id}><Link className="hover:text-white" href={`/properties?category=${c.id}`}>{c.label}</Link></li>)}</ul>
-        </div>
-        <div>
-          <p className="eyebrow mb-3 text-gold">Work with us</p>
-          <ul className="space-y-2 text-sm">
-            <li><Link className="hover:text-white" href="/signup?role=agent">List as an agent</Link></li>
-            <li><Link className="hover:text-white" href="/signup?role=repairer">Join as a repairer</Link></li>
-            <li><Link className="hover:text-white" href="/signin">Tenant sign in</Link></li>
-          </ul>
+        <div className="grid grid-cols-2 gap-x-(--gutter) gap-y-8 pt-8 md:grid-cols-4">
+          <Column title="Company" links={companyLinks} />
+          <Column title="Categories" links={[...categories.map(c => ({ href: browsePath({ category: c.id }), label: c.label })), ...places]} className="row-span-2 md:row-span-1" />
+          <Column title="Support" links={supportLinks} />
+          <section aria-label="Contact" className="col-span-2 md:col-span-1">
+            <h2 className="text-base font-semibold text-white">Contact</h2>
+            <dl className="mt-3 grid gap-4">
+              {contactRows.map(r => (
+                <div key={r.label}>
+                  <dt className="text-sm text-line">{r.label}</dt>
+                  <dd>{r.value ? (r.href ? <a href={r.href} className="focus-ring inline-flex min-h-11 items-center underline-offset-4 hover:underline">{r.value}</a> : r.value) : 'To be added'}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         </div>
       </div>
-      <div className="relative border-t border-white/10">
-        <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-white/45 sm:px-6">© {new Date().getFullYear()} Six Paths Assets Ltd. Payments on this site run in test mode.</p>
+      <div className="border-t border-ink-border">
+        <div className="page-width flex flex-wrap gap-x-6 gap-y-1 py-4 text-sm">
+          <p>© {new Date().getFullYear()} {company.legalName}.</p>
+          {gateway.name === 'simulated' && <p>Payments run in test mode.</p>}
+        </div>
       </div>
     </footer>
   );

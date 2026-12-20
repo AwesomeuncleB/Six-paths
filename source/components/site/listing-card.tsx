@@ -1,8 +1,11 @@
+import { listingPath } from '@/lib/urls';
+import Image from 'next/image';
 import Link from 'next/link';
-import { BedDouble, Bath, Camera, Maximize, MapPin, Users } from 'lucide-react';
-import { categoryOf, compactMoney, flowOf, money } from '@/lib/catalog';
-import type { Listing } from '@/lib/types';
-import { Photo } from './photo';
+import { categoryOf, money } from '@/lib/catalog';
+import { coverOf } from '@/lib/listing-photos';
+import type { Category, Listing } from '@/lib/types';
+import { NoPhoto } from './photo';
+import { SaveButton } from './save-button';
 
 export function StatusPill({ status }: { status: string }) {
   const tone = /Available|Active|Successful|Paid|Confirmed|Completed|Contacted/.test(status)
@@ -20,29 +23,35 @@ export function priceLabel(l: Listing) {
   return { amount: money(l.price), unit: c.unit };
 }
 
-export function ListingCard({ listing: l }: { listing: Listing }) {
-  const c = categoryOf(l.category);
-  const flow = flowOf(l);
+const kind: Record<Category, string> = {
+  'house-rent': 'For rent', 'house-sale': 'For sale', shortlet: 'Shortlet', hotel: 'Hotel room', shop: 'Shop', office: 'Office', land: 'Land',
+};
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Photo first, text below, no box. The title link covers the whole card, and the Save button sits above it. `first` loads the photo at once, for the card at the top of a page. */
+export function ListingCard({ listing: l, headingLevel: H = 'h3', first = false }: { listing: Listing; headingLevel?: 'h2' | 'h3'; first?: boolean }) {
+  const photo = coverOf(l);
+  const facts = [
+    l.beds > 0 && l.category !== 'hotel' && plural(l.beds, 'bed'),
+    l.baths > 0 && l.category !== 'hotel' && plural(l.baths, 'bath'),
+    l.size > 0 && `${l.size.toLocaleString('en-NG')} m²`,
+    l.maxGuests > 0 && plural(l.maxGuests, 'guest'),
+  ].filter(Boolean).join(' · ');
   return (
-    <Link href={`/properties/${l.id}`} className="lux-card group flex flex-col overflow-hidden rounded-2xl bg-card shadow-[0_1px_0_rgba(12,11,9,0.04),0_18px_40px_-32px_rgba(12,11,9,0.45)] ring-1 ring-border hover:ring-gold/50">
-      <div className="relative aspect-[4/3] overflow-hidden bg-ink">
-        <Photo src={l.image} category={l.category} className="h-full w-full object-cover" />
-        <div className="img-shade absolute inset-0" />
-        <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-gold-light">{c.label}</span>
-        <span className="absolute right-4 top-4">{l.status !== 'Available' ? <StatusPill status={l.status} /> : <span className="glass rounded-full px-3 py-1 text-[0.62rem] uppercase tracking-[0.14em] text-white/90">{flow === 'sale' ? 'Plans available' : flow === 'rent' ? 'Flexible rent' : 'Instant booking'}</span>}</span>
-        <p className="font-display tabular absolute inset-x-4 bottom-4 whitespace-nowrap text-2xl leading-none text-white">{l.price >= 1e7 ? compactMoney(l.price) : money(l.price)}<span className="ml-1.5 font-sans text-xs text-white/70">{c.unit}</span></p>
-        {!!l.gallery?.length && <span className="absolute bottom-4 right-4 inline-flex items-center gap-1 text-xs text-white/85"><Camera className="size-3.5" />{l.gallery.length + 1}</span>}
+    <article className="group relative min-w-0 text-text">
+      <div className="relative aspect-[4/3] overflow-hidden rounded-photo bg-cream-2">
+        {photo ? <Image src={photo.src} alt={photo.alt} fill loading={first ? 'eager' : 'lazy'} fetchPriority={first ? 'high' : 'auto'} sizes="(min-width: 1280px) 282px, (min-width: 1024px) 23vw, (min-width: 640px) 46vw, 90vw" className="object-cover transition-opacity group-hover:opacity-90" /> : <NoPhoto className="size-full" />}
+        <span className="absolute left-3 top-3 rounded-chip bg-surface px-3 py-1 text-sm font-semibold">{l.status === 'Available' ? kind[l.category] : l.status}</span>
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-5">
-        <h3 className="font-display line-clamp-2 text-lg font-medium leading-snug transition-colors group-hover:text-gold-dark">{l.title}</h3>
-        <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="size-3.5 shrink-0 text-gold-dark" />{l.area}, {l.city}</p>
-        <div className="mt-auto flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-xs uppercase tracking-[0.1em] text-muted-foreground">
-          {l.beds > 0 && <span className="inline-flex items-center gap-1.5"><BedDouble className="size-4" />{l.beds} bed</span>}
-          {l.baths > 0 && <span className="inline-flex items-center gap-1.5"><Bath className="size-4" />{l.baths} bath</span>}
-          {l.size > 0 && <span className="inline-flex items-center gap-1.5"><Maximize className="size-3.5" />{l.size.toLocaleString()} m²</span>}
-          {l.maxGuests > 0 && flow === 'shortlet' && <span className="inline-flex items-center gap-1.5"><Users className="size-4" />{l.maxGuests} guests</span>}
-        </div>
+      <SaveButton onPhoto id={l.id} title={l.title} className="absolute right-1 top-1 z-10" />
+      <div className="pt-3 text-sm">
+        <H className="truncate text-base font-semibold">
+          <Link href={listingPath(l)} title={l.title} className="outline-none after:absolute after:inset-0 after:rounded-photo focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-gold-dark">{l.title}</Link>
+        </H>
+        <p className="truncate text-text-muted">{l.area === l.city ? l.city : `${l.area}, ${l.city}`}</p>
+        <p className="truncate text-text-muted">{facts}</p>
+        <p className="tabular mt-1 text-base"><span className="font-semibold">{money(l.price)}</span> <span className="text-text-muted">{categoryOf(l.category).unit}</span></p>
       </div>
-    </Link>
+    </article>
   );
 }
