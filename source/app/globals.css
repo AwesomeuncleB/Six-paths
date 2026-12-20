@@ -120,3 +120,16 @@ h1,h2,h3{letter-spacing:-0.01em}
 .gold-shimmer{background:linear-gradient(90deg,#a87a24,#f3d27a,#d4a63e,#f3d27a,#a87a24);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 8s linear infinite}
 .wallet-card{background:radial-gradient(120% 120% at 100% 0%,rgba(212,166,62,.35),transparent 50%),linear-gradient(135deg,#1d1810,#0c0b09 60%)}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Home headline: rent, buy and book take turns in one place, 2.5 seconds each. The space fits the longest word, so nothing moves around it. */
+.word-swap{display:inline-grid}
+.word-swap>*{grid-area:1/1;animation:word-swap 7.5s infinite}
+.word-swap>:nth-child(2){animation-delay:-5s}
+.word-swap>:nth-child(3){animation-delay:-2.5s}
+@keyframes word-swap{0%,30%{opacity:1;transform:none}33.3%{opacity:0;transform:translateY(-.4em)}33.4%,96.6%{opacity:0;transform:translateY(.4em)}100%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .word-swap{display:inline}
+  .word-swap>*{animation:none!important}
+  .word-swap>:first-child:after{content:", "}
+  .word-swap>:nth-child(2):after{content:" or "}
+}

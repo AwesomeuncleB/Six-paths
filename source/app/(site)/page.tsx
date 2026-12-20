@@ -60,7 +60,10 @@ export default async function HomePage() {
       <section className="on-dark bg-ink pb-16 pt-8 text-white lg:pt-12">
         <div className="page-width grid items-center gap-8 lg:grid-cols-12 lg:gap-(--gutter)">
           <div className="lg:col-span-5">
-            <h1 className="text-3xl font-semibold lg:text-4xl">Find property to rent, buy or book in Nigeria.</h1>
+            <h1 className="text-3xl font-semibold lg:text-4xl">
+              <span className="sr-only">Find property to rent, buy or book in Nigeria.</span>
+              <span aria-hidden>Find property to <span className="word-swap text-gold"><span>rent</span><span>buy</span><span>book</span></span><br /> in Nigeria.</span>
+            </h1>
             <p className="mt-4 text-cream-2">Homes, stays and business space in one place.</p>
           </div>
           {/* On a phone the photo is hidden, and the 1px size makes the browser pick the smallest file. */}
