@@ -16,7 +16,7 @@ import type { Category } from '@/lib/types';
 
 export function AgentDashboard({ view }: { view: AgentView }) {
   const { run, busy } = useAction();
-  const sum = (s: string) => view.commissions.filter(c => c.status === s).reduce((t, c) => t + c.agentAmount, 0);
+  const sum = (s: string) => view.totals[s] ?? 0;
   const earned = sum('Paid'), due = sum('Due'), pending = sum('Pending');
   const live = view.listings.filter(l => l.status !== 'Pending approval');
   const newLeads = view.leads.filter(l => l.status === 'New').length;
@@ -44,7 +44,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
     categoryOf(l.category).label,
     <span key="p" className="tabular">{money(l.price)}<span className="text-muted-foreground"> {categoryOf(l.category).unit}</span></span>,
     <StatusPill key="s" status={l.status} />,
-    <span key="c" className="tabular">{money(view.commissions.filter(c => c.listingId === l.id).reduce((t, c) => t + c.agentAmount, 0))}</span>,
+    <span key="c" className="tabular">{money(view.earned[l.id] ?? 0)}</span>,
   ]);
   const commissionRows = view.commissions.map(c => [shortDate(c.date), title(c.listingId), c.deal, <span key="v" className="tabular">{money(c.dealValue)}</span>, <span key="a" className="tabular font-semibold">{money(c.agentAmount)}</span>, <StatusPill key="s" status={c.status} />]);
 
@@ -118,7 +118,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
         ['Enquiries', `${view.leads.filter(x => x.listingId === opened.id && x.status === 'New').length} new, ${view.leads.filter(x => x.listingId === opened.id).length} in total`],
         [opened.category === 'house-sale' || opened.category === 'land' ? 'Buyer' : 'Tenant', occupant?.name ?? 'None yet'],
         ['Occupied until', occupant?.until ? shortDate(occupant.until) : 'Not set'],
-        ['Your commission', money(view.commissions.filter(c => c.listingId === opened.id).reduce((t, c) => t + c.agentAmount, 0))],
+        ['Your commission', money(view.earned[opened.id] ?? 0)],
         ['Listed', shortDate(opened.createdAt)],
       ] : []} />
       {tab === 'plan' && <PlanPanel view={view} />}

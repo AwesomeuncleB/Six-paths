@@ -84,10 +84,8 @@ export function shareImage(l: Listing): ShareImage | undefined {
   return cover ? { url: cover.src.replace('/photos/', '/share/').replace(/\.\w+$/, '.jpg'), width: 1200, height: 630, alt: cover.alt } : undefined;
 }
 
-/** When the listing page last changed: the day it was added, or the end of the last lease that put it back on the market. */
-export function lastChange(l: Listing, s: Pick<Store, 'leases'>) {
-  return s.leases.filter(x => x.listingId === l.id && x.status === 'Ended').reduce((d, x) => (x.end > d ? x.end : d), l.createdAt);
-}
+/** When the listing page last changed: the day it was added, or the day it went back on the market. */
+export const lastChange = (l: Listing) => l.changedAt ?? l.createdAt;
 
 export const organization = {
   '@type': 'Organization',

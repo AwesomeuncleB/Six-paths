@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePlans, stayQuote } from './catalog';
 import { newReference, payMode } from './gateway';
 import { canPayMonth, listerShare, planNow } from './plans';
-import { hashCode, messenger, newCode } from './messenger';
-import { inviteEmail, statusEmail, verifyEmail, type Email } from './emails';
+import { hashCode, messenger, newCode, type Message } from './messenger';
+import { inviteEmail, statusEmail, verifyEmail } from './emails';
 import { adminMay, adminsFor, areaIds, areas, isSuper, suspendReasons, type Area } from './access';
 import { hashPassword } from './auth';
 import { limit } from './limit';
@@ -69,8 +69,8 @@ export const actionSchema = z.discriminatedUnion('type', [
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
-/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `removed` lists photos that are no longer needed, and `mail` is an email to send, both after the change is saved. `checkoutUrl` is Monnify's page, where the payer goes next. */
-export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string; removed?: string[]; mail?: Email & { to: string } };
+/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `removed` lists photos that are no longer needed, and `send` is a message to send, both after the change is saved. `checkoutUrl` is Monnify's page, where the payer goes next. */
+export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string; removed?: string[]; send?: Message };
 
 function fail(m: string): never {
   throw new AppError(m);
@@ -98,10 +98,7 @@ function setCheck(u: User, check: CheckId, patch: Partial<NonNullable<User['veri
 }
 
 function notify(s: Store, userId: string, text: string) {
-  s.notices.unshift({ id: uid(), userId, text, date: nowIso(), read: false });
-  // Keep 100 for each person, so many messages to one do not remove another's.
-  const extra = new Set(s.notices.filter(n => n.userId === userId).slice(100).map(n => n.id));
-  if (extra.size) s.notices = s.notices.filter(n => !extra.has(n.id));
+  s.notices.push({ id: uid(), userId, text, date: nowIso(), read: false });
 }
 const notifyAdmins = (s: Store, area: Area, text: string) => adminsFor(s, area).forEach(a => notify(s, a.id, text));
 
@@ -126,7 +123,7 @@ async function charge(pay: Pay | undefined, s: Store, user: User, amount: number
   } else if (payMode() !== 'test') {
     fail('Card, transfer and USSD payments are not open yet.');
   }
-  s.payments.unshift({ id: uid(), reference, userId: user.id, listingId, kind, label, amount: Math.round(amount), method: m, status: 'Successful', date: nowIso() });
+  s.payments.unshift({ id: uid(), reference, userId: user.id, listingId, category: s.listings.find(l => l.id === listingId)?.category, kind, label, amount: Math.round(amount), method: m, status: 'Successful', date: nowIso() });
   return reference;
 }
 
@@ -149,8 +146,8 @@ function getListing(s: Store, listingId: string, flow?: string) {
 }
 
 /** A listing by a suspended person is off the market until the account opens again. */
-function needOpen(s: Store, l: Listing) {
-  if (!isListed(s, l)) fail('This listing is not available right now.');
+function needOpen(l: Listing) {
+  if (!isListed(l)) fail('This listing is not available right now.');
 }
 
 function need(user: User | null, ...roles: User['role'][]): User {
@@ -174,7 +171,7 @@ export async function runAction(s: Store, userId: string | null, a: Action, pay?
 }
 
 export function recordActivity(s: Store, user: User, text: string) {
-  s.activity = [{ id: uid(), userId: user.id, name: user.name, text, date: nowIso() }, ...(s.activity ?? [])].slice(0, 1000);
+  s.activity.push({ id: uid(), userId: user.id, name: user.name, text, date: nowIso() });
 }
 
 async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): Promise<ActionResult> {
@@ -210,11 +207,10 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         return { message: `We will contact you on ${to} to confirm it.` };
       }
       const code = newCode();
-      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, ...(a.check === 'email' ? verifyEmail(code) : { subject: '', text: `Your Six Paths code is ${code}. It expires in 10 minutes.` }) });
-      if (!sent.ok) fail(sent.error);
       setCheck(u, a.check, { status: 'Code sent', attempts: 0, codeHash: await hashCode(u.id, code), codeExpires: new Date(Date.now() + 10 * 60_000).toISOString() });
       const where = a.check === 'email' ? u.email : u.phone;
-      return { message: messenger.simulated(a.check === 'email' ? 'email' : 'sms') ? `Test mode: no ${a.check === 'email' ? 'email' : 'SMS'} was sent. Your code is ${code}.` : `Code sent to ${where}.` };
+      const send = { channel, to: where, ...(a.check === 'email' ? verifyEmail(code) : { subject: '', text: `Your Six Paths code is ${code}. It expires in 10 minutes.` }) } as const;
+      return { send, message: messenger.simulated(a.check === 'email' ? 'email' : 'sms') ? `Test mode: no ${a.check === 'email' ? 'email' : 'SMS'} was sent. Your code is ${code}.` : `Code sent to ${where}.` };
     }
     case 'confirmCode': {
       const u = needSelf(user);
@@ -267,7 +263,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       needVerified(u);
       const l = getListing(s, a.listingId, 'rent');
       if (l.status !== 'Available') fail('This space is no longer available.');
-      needOpen(s, l);
+      needOpen(l);
       const q = rentQuote(l, a.plan);
       const plan = rentPlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -308,7 +304,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const flow = flowOf(l);
       if (flow !== 'shortlet' && flow !== 'hotel') fail('This listing cannot be booked by the night.');
       if (l.status !== 'Available') fail('This listing is not taking bookings right now.');
-      needOpen(s, l);
+      needOpen(l);
       const nights = Math.round((new Date(a.checkOut).getTime() - new Date(a.checkIn).getTime()) / DAY);
       if (nights < 1 || nights > 90) fail('Choose between 1 and 90 nights.');
       if (new Date(a.checkIn).getTime() < Date.now() - DAY) fail('Check-in cannot be in the past.');
@@ -347,7 +343,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       needVerified(u);
       const l = getListing(s, a.listingId, 'sale');
       if (l.status !== 'Available') fail('This property is no longer available.');
-      needOpen(s, l);
+      needOpen(l);
       const q = saleQuote(l, a.plan);
       const plan = salePlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'sale', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -453,6 +449,8 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const u = need(user, 'agent', 'admin');
       const input = a.listing;
       if (input.category === 'hotel' && !input.rooms) fail('Enter how many rooms of this type you have.');
+      const lister = u.role === 'admin' && input.agentId ? s.users.find(x => x.id === input.agentId && x.role === 'agent') : null;
+      if (u.role === 'admin' && input.agentId && lister?.status !== 'Active') fail('Choose an active agent.');
       const l: Listing = {
         ...input, category: input.category as Listing['category'], id: uid(),
         image: '',
@@ -502,9 +500,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       // Nobody knows this password. The new admin sets their own with a code from their email.
       const { hash, salt } = await hashPassword(crypto.randomUUID() + crypto.randomUUID());
       s.users.push({ id: 'u-' + crypto.randomUUID().slice(0, 10), name: a.name, email: a.email, phone: '', role: 'admin', access, status: 'Active', passwordHash: hash, salt, wallet: 0, createdAt: nowIso() });
-      const sent = await messenger.send({ channel: 'email', to: a.email, ...inviteEmail(a.name, access.map(areaLabel)) });
-      if (!sent.ok) fail(sent.error);
-      return { message: messenger.simulated('email') ? `${a.name} is added. No email was sent, because email is not set up. Ask them to use "Forgot password" on the sign-in page.` : `${a.name} is added. We sent an invitation to ${a.email}.` };
+      return { send: { channel: 'email', to: a.email, ...inviteEmail(a.name, access.map(areaLabel)) }, message: messenger.simulated('email') ? `${a.name} is added. No email was sent, because email is not set up. Ask them to use "Forgot password" on the sign-in page.` : `${a.name} is added. We sent an invitation to ${a.email}.` };
     }
     case 'adminAccess': {
       need(user, 'admin');
@@ -522,8 +518,9 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const back = target.status === 'Suspended';
       target.status = 'Active';
       target.suspension = undefined;
+      s.listings.forEach(l => { if (l.agentId === target.id) l.hidden = undefined; });
       notify(s, target.id, back ? 'Your account is open again.' : 'Your account is approved. Welcome to Six Paths.');
-      return { message: `${target.name} is now active.`, mail: { to: target.email, ...statusEmail(back ? 'open' : 'approved') } };
+      return { message: `${target.name} is now active.`, send: { channel: 'email', to: target.email, ...statusEmail(back ? 'open' : 'approved') } };
     }
     case 'suspendUser': {
       const u = need(user, 'admin');
@@ -532,8 +529,9 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (target.role === 'admin' && (!isSuper(u) || isSuper(target))) fail('You cannot change this account.');
       if (target.status === 'Suspended') fail('This account is already suspended.');
       target.status = 'Suspended';
+      s.listings.forEach(l => { if (l.agentId === target.id) l.hidden = true; });
       target.suspension = { reason: a.reason, note: a.note, by: u.name, at: nowIso() };
-      return { message: `${target.name} is suspended. Reason: ${a.reason}.`, mail: { to: target.email, ...statusEmail('suspended', a.reason) } };
+      return { message: `${target.name} is suspended. Reason: ${a.reason}.`, send: { channel: 'email', to: target.email, ...statusEmail('suspended', a.reason) } };
     }
     case 'payPlan': {
       const u = need(user, 'agent');

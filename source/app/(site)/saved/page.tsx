@@ -4,16 +4,14 @@ import { InfoPage } from '@/components/site/info-page';
 import { ListingCard } from '@/components/site/listing-card';
 import { Button } from '@/components/ui/button';
 import { parseSaved, SAVED_COOKIE } from '@/lib/saved';
-import { getStore } from '@/lib/store';
-import { publicListings } from '@/lib/views';
+import { savedListings } from '@/lib/listings';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Saved listings', robots: { index: false, follow: true } };
 
 export default async function SavedPage() {
   const ids = parseSaved((await cookies()).get(SAVED_COOKIE)?.value);
-  const listings = publicListings(await getStore());
-  const saved = ids.map(id => listings.find(l => l.id === id)).filter(l => !!l);
+  const saved = ids.length ? await savedListings(ids) : [];
   return (
     <InfoPage path="/saved" title="Saved listings" wide>
       {saved.length ? <>

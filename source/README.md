@@ -74,17 +74,25 @@ To set it up:
 1. Copy the sandbox API key, secret key and contract code from the Monnify dashboard into `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE`.
 2. In Monnify, set the transaction completion webhook to `https://<your address>/api/webhooks/monnify`.
 3. Set `NEXT_PUBLIC_SITE_URL` to your address.
-4. For real money, change to the live keys and set `MONNIFY_ENV=live`. Payments stay closed until `AUTH_SECRET` and a database (Turso or Upstash) are set. Live data is kept in its own record, which starts empty. Test accounts, listings and wallet balances do not carry over, even in the same database.
+4. For real money, change to the live keys and set `MONNIFY_ENV=live`. Payments stay closed until `AUTH_SECRET` and Turso are set. Live data is kept in its own record, which starts empty. Test accounts, listings and wallet balances do not carry over, even in the same database.
 
 ## Data
 
-All data is kept in one JSON document (`lib/store.ts`) and saved to:
-1. Turso when `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set,
-2. Cloudflare D1 when running on Workers,
-3. Upstash Redis / Vercel KV when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` and `KV_REST_API_TOKEN`) are set, or
-4. a temp file for local development.
+Each kind of record has its own table (`lib/db.ts`): users, listings, payments, leases, bookings, purchases, bills, repairs, commissions, enquiries, notices, payment intents, admin activity and limits. A row keeps the whole record as JSON, and the values that pages search or sort by in their own indexed columns.
 
-**On a hosted site, connect Turso.** Serverless functions do not share memory, so without it changes will not persist. The Turso table is made on first run. Data does not move from Upstash to Turso by itself. Sample data is created on first run (`lib/seed.ts`). To start over locally, delete `sixpaths_store_v5.json` from your temp folder.
+- **Turso** holds the tables when `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set. A hosted site needs it.
+- **A temp file** holds them for local work. To start over, delete `sixpaths_store_tables.json` from your temp folder.
+
+How code uses it:
+
+- Pages ask for the rows they need with `read(find(...), tally(...))`. All the questions in one call are one trip to the database.
+- Changes go through `change` in `lib/store.ts`. It loads some records, runs the change, and saves everything together or not at all. If somebody else changed one of the records first, it starts again.
+- `lib/scope.ts` lists what each action loads. An action cannot see a record that was not loaded, so add new needs there.
+- `lib/tick.ts` does the work that comes with time, such as ending leases. It runs at most once a minute, when somebody uses the site.
+
+The tables are made on first use. If the database has the single record that earlier versions used (`workspace`), it is copied into the tables once, and the old record stays as a backup. Live payments use their own tables, which start empty.
+
+Dashboards show the newest 200 records of each kind for one person. Admin lists load 25 at a time. `vercel.json` keeps the server in Frankfurt, near the database.
 
 ## Development
 

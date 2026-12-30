@@ -9,11 +9,11 @@ import { TypeRow } from '@/components/site/type-row';
 import { Button } from '@/components/ui/button';
 import { heroPhoto, ownerPhoto, typePhotos } from '@/lib/listing-photos';
 import { categories } from '@/lib/catalog';
-import { getStore } from '@/lib/store';
 import type { Category } from '@/lib/types';
 import { organization, seo, website } from '@/lib/seo';
 import { browsePath } from '@/lib/urls';
-import { publicListings } from '@/lib/views';
+import { countIn, homeListings, openCounts } from '@/lib/listings';
+import { tick } from '@/lib/tick';
 
 export const dynamic = 'force-dynamic';
 export const metadata = seo({
@@ -81,7 +81,9 @@ function TypePhotos() {
 }
 
 export default async function HomePage() {
-  const available = publicListings(await getStore()).filter(l => l.status === 'Available');
+  await tick();
+  const [counts, found] = await Promise.all([openCounts(), homeListings(rows.map(r => r.types))]);
+  const total = countIn(counts);
 
   return (
     <div className="bg-surface">
@@ -102,15 +104,12 @@ export default async function HomePage() {
 
       <div className="page-width">
         <div className="relative z-10 mx-auto -mt-8 max-w-4xl"><SearchBar /></div>
-        {available.length > 0 && <div className="mt-6"><TypeRow href={c => browsePath({ category: c ?? undefined })} count={c => available.filter(l => l.category === c).length} /></div>}
+        {total > 0 && <div className="mt-6"><TypeRow href={c => browsePath({ category: c ?? undefined })} count={c => countIn(counts, c)} /></div>}
 
         <div className="space-y-12 py-8">
-          {rows.map(r => {
-            const found = available.filter(l => r.types.includes(l.category)).sort((a, b) => Number(b.featured) - Number(a.featured));
-            return found.length > 0 && <ListingRow key={r.title} title={r.title}>{found.map((l, i) => <li key={l.id}><ListingCard listing={l} first={r === rows[0] && i === 0} /></li>)}</ListingRow>;
-          })}
-          {available.length > 0
-            ? <div className="text-center"><Button asChild variant="outline" size="lg"><Link href="/properties">View all {available.length} listings</Link></Button></div>
+          {rows.map((r, n) => found[n].length > 0 && <ListingRow key={r.title} title={r.title}>{found[n].map((l, i) => <li key={l.id}><ListingCard listing={l} first={n === 0 && i === 0} /></li>)}</ListingRow>)}
+          {total > 0
+            ? <div className="text-center"><Button asChild variant="outline" size="lg"><Link href="/properties">View all {total.toLocaleString('en-NG')} listings</Link></Button></div>
             : <TypePhotos />}
         </div>
       </div>

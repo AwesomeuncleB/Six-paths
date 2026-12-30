@@ -4,10 +4,11 @@ import { adminsFor } from '@/lib/access';
 import { MIN_PASSWORD, normalizePhone } from '@/lib/account';
 import { hashPassword, setSession } from '@/lib/auth';
 import { isDemo } from '@/lib/demo';
-import { isOver, limitVisitor, visitorOf } from '@/lib/limit';
+import { find, read } from '@/lib/db';
+import { isOver, limitsNamed, limitVisitor, visitorNames, visitorOf } from '@/lib/limit';
 import { welcomeEmail } from '@/lib/emails';
 import { messenger } from '@/lib/messenger';
-import { AppError, getStore, updateStore } from '@/lib/store';
+import { AppError, change } from '@/lib/store';
 
 const schema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -29,9 +30,11 @@ export async function POST(request: Request) {
   try {
     const visitor = await visitorOf(request);
     // Checked first as well, because hashing a password is slow work that a bot could use against the site.
-    if (visitor && isOver(await getStore(), `signup:${visitor}`, 10)) throw new AppError('Too many requests. Please try again in an hour.');
+    const names = visitorNames('signup', visitor);
+    const [asked] = await read(limitsNamed(...names));
+    if (visitor && isOver(asked.find(l => l.id === names[0]), 10)) throw new AppError('Too many requests. Please try again in an hour.');
     const { hash, salt } = await hashPassword(input.password);
-    const user = await updateStore(s => {
+    const user = await change(w => w.load(find('users', { email: input.email }), find('users', { role: 'admin' }), limitsNamed(...names)), s => {
       limitVisitor(s, 'signup', visitor, 10, 200);
       if (s.users.some(u => u.email.toLowerCase() === input.email)) throw new AppError('An account with this email already exists. Sign in instead.');
       // Repairers are vetted before they can take jobs; tenants and agents can start right away.

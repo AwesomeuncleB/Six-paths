@@ -28,7 +28,7 @@ export function removeDemo(s: Store): boolean {
   // Somebody real may have asked about a sample listing, so only the two sample enquiries go.
   s.leads = s.leads.filter(x => x.id !== 'lead-1' && x.id !== 'lead-2');
   s.notices = s.notices.filter(x => !demo.has(x.userId));
-  s.activity = s.activity?.filter(x => !demo.has(x.userId));
-  s.intents = s.intents?.filter(x => real(x.listingId, x.userId));
+  s.activity = s.activity.filter(x => !demo.has(x.userId));
+  s.intents = s.intents.filter(x => real(x.listingId, x.userId));
   return true;
 }

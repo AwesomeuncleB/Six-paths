@@ -1,7 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { demoData, isDemo } from './demo';
 import { rightHost } from './hosts';
-import type { PublicUser, Store, User } from './types';
+import type { PublicUser, User } from './types';
 
 export const SESSION_COOKIE = 'sp_session';
 const SESSION_DAYS = 7;
@@ -78,8 +78,8 @@ export async function readSession() {
 }
 
 /** The account behind a session, or null when it is suspended, closed, or its password changed after sign-in. */
-export function userOf(store: Store, session: Awaited<ReturnType<typeof readSession>>) {
-  const user = session && store.users.find(u => u.id === session.userId);
+export function userOf(users: User[], session: Awaited<ReturnType<typeof readSession>>) {
+  const user = session && users.find(u => u.id === session.userId);
   if (!user || user.status === 'Suspended' || (isDemo(user.email) && !demoData())) return null;
   if (!rightHost(user.role, session.host)) return null;
   if (user.security?.ended?.includes(session.expires)) return null;

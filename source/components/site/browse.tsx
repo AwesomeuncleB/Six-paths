@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 import { Breadcrumb } from '@/components/site/breadcrumb';
@@ -8,12 +9,11 @@ import { TypeRow } from '@/components/site/type-row';
 import { Button } from '@/components/ui/button';
 import { categoryOf, money } from '@/lib/catalog';
 import { browseText, seo } from '@/lib/seo';
-import { getStore } from '@/lib/store';
 import type { Category } from '@/lib/types';
 import { browsePath, cityFromSlug, hasCityPage, type BrowseValues } from '@/lib/urls';
-import { publicListings } from '@/lib/views';
+import { browseListings, countIn } from '@/lib/listings';
+import { tick } from '@/lib/tick';
 
-const PAGE_SIZE = 12;
 const keys = ['q', 'max', 'beds', 'sort', 'page'] as const;
 export type Query = Record<string, string | string[] | undefined>;
 type Place = { category: Category | null; city: string | null };
@@ -29,47 +29,33 @@ function read(raw: Query, place: Place) {
   return { sp, hasBeds };
 }
 
-async function find(raw: Query, place: Place) {
+/** The page and its search text ask the same thing, so they share one answer. */
+const answer = cache((key: string, category: Category | null) => browseListings(JSON.parse(key) as BrowseValues, category));
+async function look(raw: Query, place: Place) {
   const { sp, hasBeds } = read(raw, place);
-  const { category } = place;
-  const available = publicListings(await getStore()).filter(l => l.status === 'Available');
-  const q = (sp.q ?? '').toLowerCase();
-  const list = available.filter(l =>
-    (!category || l.category === category) &&
-    (!sp.city || l.city === sp.city) &&
-    (!sp.max || l.price <= Number(sp.max)) &&
-    (!sp.beds || l.beds >= Number(sp.beds)) &&
-    (!q || [l.title, l.area, l.city, l.address, l.description, ...l.amenities].join(' ').toLowerCase().includes(q)),
-  ).sort((a, b) =>
-    sp.sort === 'low' ? a.price - b.price
-      : sp.sort === 'high' ? b.price - a.price
-        : sp.sort === 'new' ? b.createdAt.localeCompare(a.createdAt)
-          : Number(b.featured) - Number(a.featured));
-  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-  const page = Math.min(pages, Math.max(1, Math.floor(Number(sp.page)) || 1));
-  return { sp, hasBeds, available, list, pages, page };
+  await tick();
+  return { sp, hasBeds, ...(await answer(JSON.stringify(sp), place.category)) };
 }
 
 /** Search engines get the type pages and the type and city pages. Pages with filters or no listings stay out. */
 export async function browseMetadata(raw: Query, place: Place) {
-  const { sp, list, page } = await find(raw, place);
+  const { sp, total, page } = await look(raw, place);
   const filtered = !!(sp.q || sp.max || sp.beds || sp.sort || (sp.city && !place.city));
   return seo({
     ...browseText(place.category, sp.city ?? null, page),
     path: browsePath({ category: sp.category, city: sp.city, page: page > 1 ? String(page) : undefined }),
-    index: !filtered && list.length > 0,
+    index: !filtered && total > 0,
   });
 }
 
 export async function Browse({ query, place }: { query: Query; place: Place }) {
   const { category } = place;
-  const { sp, hasBeds, available, list, pages, page } = await find(query, place);
-  const shown = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const { sp, hasBeds, shown, total, counts, pages, page } = await look(query, place);
 
   /** This page's address with some values changed. Any change goes back to page 1. */
   const link = (change: BrowseValues) => {
     const next = { ...sp, page: undefined, ...change };
-    return browsePath(next, !!next.category && !!next.city && hasCityPage(available, next.category as Category, next.city));
+    return browsePath(next, !!next.category && !!next.city && hasCityPage(counts, next.category as Category, next.city));
   };
   const label = category ? categoryOf(category).label : 'All listings';
   const heading = `${label}${sp.city ? ` in ${sp.city}` : ''}`;
@@ -85,12 +71,12 @@ export async function Browse({ query, place }: { query: Query; place: Place }) {
     <div className="bg-surface pb-(--section-space)">
       <div className="border-b border-line bg-cream py-6"><div className="page-width"><div className="mx-auto max-w-4xl"><SearchBar values={sp} keep={{ max: sp.max, beds: sp.beds, sort: sp.sort }} /></div></div></div>
       <div className="page-width">
-        <div className="pt-3"><TypeRow active={category} href={c => link({ category: c ?? undefined })} count={c => available.filter(l => !c || l.category === c).length} /></div>
+        <div className="pt-3"><TypeRow active={category} href={c => link({ category: c ?? undefined })} count={c => countIn(counts, c)} /></div>
         {category && <div className="mt-3"><Breadcrumb steps={[{ label: 'All listings', href: '/properties' }, ...(sp.city ? [{ label, href: clear }] : [])]} current={sp.city ?? label} path={link({})} /></div>}
         <div className={`${category ? 'mt-1' : 'mt-6'} flex flex-wrap items-center justify-between gap-4`}>
           <div>
             <h1 className="text-2xl font-semibold lg:text-3xl">{heading}</h1>
-            <p className="mt-1 text-text-muted" role="status">{list.length} {list.length === 1 ? 'listing' : 'listings'}{pages > 1 && `. Page ${page} of ${pages}.`}</p>
+            <p className="mt-1 text-text-muted" role="status">{total.toLocaleString('en-NG')} {total === 1 ? 'listing' : 'listings'}{pages > 1 && `. Page ${page} of ${pages}.`}</p>
           </div>
           <Filters key={link({})} values={sp} keep={{ category: sp.category, city: sp.city, q: sp.q }} unit={category ? categoryOf(category).unit : ''} hasBeds={hasBeds} count={[sp.max, sp.beds, sp.sort].filter(Boolean).length} />
         </div>

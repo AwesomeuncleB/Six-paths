@@ -2,9 +2,8 @@ import Link from 'next/link';
 import { categories, cities } from '@/lib/catalog';
 import { company, contactRows } from '@/lib/company';
 import { payMode } from '@/lib/gateway';
-import { getStore } from '@/lib/store';
+import { openCounts } from '@/lib/listings';
 import { browsePath, hasCityPage } from '@/lib/urls';
-import { publicListings } from '@/lib/views';
 import { Logo } from './logo';
 
 const companyLinks = [
@@ -33,9 +32,9 @@ function Column({ title, links, className }: { title: string; links: { href: str
 }
 
 export async function SiteFooter() {
-  const available = publicListings(await getStore()).filter(l => l.status === 'Available');
+  const counts = await openCounts();
   const places = categories.flatMap(c => cities
-    .filter(city => hasCityPage(available, c.id, city))
+    .filter(city => hasCityPage(counts, c.id, city))
     .map(city => ({ href: browsePath({ category: c.id, city }), label: `${c.label} in ${city}` })));
 
   return (

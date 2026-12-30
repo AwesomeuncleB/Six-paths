@@ -18,7 +18,7 @@ export function RepairerDashboard({ view }: { view: RepairerView }) {
   const active = view.jobs.filter(j => ['Accepted', 'In progress'].includes(j.status));
   const waiting = view.jobs.filter(j => j.status === 'Completed');
   const done = view.jobs.filter(j => j.status === 'Confirmed');
-  const paid = view.payments.filter(p => p.kind === 'repair-payout').reduce((s, p) => s + p.amount, 0);
+  const { paid } = view;
   const due = view.jobs.filter(j => j.payout === 'Due').reduce((s, j) => s + net(j.cost), 0);
   const pending = view.user.status !== 'Active';
 

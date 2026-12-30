@@ -4,7 +4,6 @@ import { listingPhotos } from './listing-photos';
 import type { Listing, Store, User, Verification } from './types';
 import { requiredChecks } from './verification';
 
-export const STORE_VERSION = 5;
 
 /** Password shared by every demo account. Listed in DEMO-ACCOUNTS.md at the repo root. */
 export const DEMO_PASSWORD = 'Demo@1234';
@@ -29,7 +28,7 @@ function listing(p: Partial<Listing> & Pick<Listing, 'id' | 'category' | 'title'
 
 /** Sample data for a new database. A hosted site starts empty. See lib/demo.ts. */
 export async function makeSeed(): Promise<Store> {
-  if (!demoData()) return { version: STORE_VERSION, listings: [], users: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], leads: [], notices: [], settings: { commissionTotal: 10, agentShare: 8, repairFee: 0 } };
+  if (!demoData()) return { listings: [], users: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], leads: [], notices: [], intents: [], activity: [], limits: [], settings: { commissionTotal: 10, agentShare: 8, repairFee: 0 } };
   const { hash, salt } = await hashPassword(DEMO_PASSWORD, 'sixpaths-demo-salt');
   const sample: Record<string, string> = { email: '', phone: '', id: 'NIN 1234 5678 901', address: '12 Constitution Road, Kaduna', company: 'Six Paths partner agency, RC 1234567', authority: 'Signed owner letters on file', ownership: 'C of O on file' };
   // Demo accounts arrive fully verified so every flow can be tried at once.
@@ -75,7 +74,7 @@ export async function makeSeed(): Promise<Store> {
   ];
 
   return {
-    version: STORE_VERSION,
+    intents: [], activity: [], limits: [],
     listings,
     users,
     leases: [

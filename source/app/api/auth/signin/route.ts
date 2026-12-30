@@ -4,10 +4,11 @@ import { demoData, isDemo } from '@/lib/demo';
 import { adminUrl, rightHost } from '@/lib/hosts';
 import { siteUrl } from '@/lib/seo';
 import { recordActivity } from '@/lib/actions';
-import { count, isOver, visitorOf } from '@/lib/limit';
+import { find, read } from '@/lib/db';
+import { count, isOver, limitsNamed, visitorOf } from '@/lib/limit';
 import { adminCodeEmail } from '@/lib/emails';
 import { hashCode, messenger, newCode } from '@/lib/messenger';
-import { AppError, getStore, updateStore } from '@/lib/store';
+import { AppError, change, changeUser } from '@/lib/store';
 import type { User } from '@/lib/types';
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email().max(200), password: z.string().min(1).max(200), code: z.string().trim().max(10).optional() });
@@ -20,8 +21,8 @@ async function firstAdmin(email: string, password: string) {
   const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12 || email !== ADMIN_EMAIL.trim().toLowerCase() || password !== ADMIN_PASSWORD) return;
   const { hash, salt } = await hashPassword(password);
-  await updateStore(s => {
-    if (s.users.some(u => u.email.toLowerCase() === email)) return;
+  await change(w => w.load(find('users', { email })), s => {
+    if (s.users.length) return;
     s.users.push({ id: 'u-' + crypto.randomUUID().slice(0, 10), name: 'Six Paths Admin', email, phone: '', role: 'admin', status: 'Active', passwordHash: hash, salt, wallet: 0, createdAt: new Date().toISOString() });
   });
 }
@@ -38,18 +39,17 @@ async function adminCode(user: User, code: string | undefined): Promise<{ needCo
     if (sec?.loginExpires && new Date(sec.loginExpires).getTime() - Date.now() > 9 * 60_000) return { needCode: true };
     const fresh = newCode();
     const loginHash = await hashCode(user.id, fresh);
-    await updateStore(s => {
-      const u = s.users.find(x => x.id === user.id)!;
+    await changeUser(user.id, u => {
       u.security = { ...u.security, loginHash, loginExpires: new Date(Date.now() + 10 * 60_000).toISOString() };
     });
     const sent = await messenger.send({ channel: 'email', to: user.email, ...adminCodeEmail(fresh) });
     if (sent.ok) return { needCode: true };
-    await updateStore(s => { const u = s.users.find(x => x.id === user.id)!; u.security = { ...u.security, loginHash: undefined, loginExpires: undefined }; });
+    await changeUser(user.id, u => { u.security = { ...u.security, loginHash: undefined, loginExpires: undefined }; });
     return { error: sent.error };
   }
   const typed = await hashCode(user.id, code);
-  return updateStore(s => {
-    const sec = (s.users.find(x => x.id === user.id)!.security ??= {});
+  return change(w => w.load(find('users', { id: user.id })), s => {
+    const sec = (s.users[0].security ??= {});
     if (!sec.loginTriesUntil || sec.loginTriesUntil < now) { sec.loginTries = 0; sec.loginTriesUntil = new Date(Date.now() + 3600_000).toISOString(); }
     if (sec.loginTries! >= MAX_FAILS) return { error: 'Too many wrong codes. Try again in an hour.' };
     if (!sec.loginHash || !sec.loginExpires || sec.loginExpires < now) return { error: 'That code has expired. Go back and sign in again.' };
@@ -69,12 +69,13 @@ export async function POST(request: Request) {
   try {
     const visitor = await visitorOf(request);
     // Stops one visitor from trying a common password on many accounts.
-    if (visitor && isOver(await getStore(), `signin:${visitor}`, 30, 15)) return Response.json({ error: 'Too many wrong passwords. Try again in 15 minutes.' }, { status: 429 });
-    const find = async () => (await getStore()).users.find(u => u.email.toLowerCase() === email);
-    let user = await find();
-    if (!user) { await firstAdmin(email, password); user = await find(); }
+    const name = visitor && `signin:${visitor}`;
+    const [[tries], [known]] = await read(limitsNamed(name), find('users', { email }));
+    if (isOver(tries, 30, 15)) return Response.json({ error: 'Too many wrong passwords. Try again in 15 minutes.' }, { status: 429 });
+    let user = known as User | undefined;
+    if (!user) { await firstAdmin(email, password); [[user]] = await read(find('users', { email })); }
     // Do the same work for an unknown email, so the reply time does not show which emails have accounts.
-    if (!user) { await hashPassword(password, 'no-account'); if (visitor) await updateStore(s => count(s, `signin:${visitor}`)); return wrong(); }
+    if (!user) { await hashPassword(password, 'no-account'); if (name) await change(w => w.load(limitsNamed(name)), s => count(s, name)); return wrong(); }
     const locked = user.security?.lockedUntil;
     if (locked && locked > new Date().toISOString()) {
       const minutes = Math.ceil((new Date(locked).getTime() - Date.now()) / 60_000);
@@ -82,10 +83,10 @@ export async function POST(request: Request) {
     }
     if (!(await verifyPassword(password, user))) {
       // One shared demo password: a wrong try must not lock the demo for everybody.
-      await updateStore(s => {
-        if (visitor) count(s, `signin:${visitor}`);
+      await change(w => w.load(find('users', { id: user.id }), name && limitsNamed(name)), s => {
+        if (name) count(s, name);
         if (isDemo(email)) return;
-        const u = s.users.find(x => x.id === user.id)!;
+        const u = s.users[0];
         const fails = (u.security?.fails ?? 0) + 1;
         u.security = { ...u.security, fails: fails >= MAX_FAILS ? 0 : fails, lockedUntil: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : undefined };
       });
@@ -101,8 +102,8 @@ export async function POST(request: Request) {
       const step = await adminCode(user, code);
       if (step) return Response.json(step, { status: 'error' in step ? 401 : 200 });
     }
-    if (user.security?.fails) await updateStore(s => { const u = s.users.find(x => x.id === user.id)!; u.security = { ...u.security, fails: 0 }; });
-    if (user.role === 'admin') await updateStore(s => recordActivity(s, user, 'Signed in.'));
+    if (user.security?.fails) await changeUser(user.id, u => { u.security = { ...u.security, fails: 0 }; });
+    if (user.role === 'admin') await change(async () => {}, s => recordActivity(s, user, 'Signed in.'));
     await setSession(user.id);
     return Response.json({ ok: true, role: user.role });
   } catch (e) {

@@ -1,4 +1,4 @@
-import { hasDatabase } from './store';
+import { hasDatabase } from './db';
 import type { PaymentMethod } from './types';
 
 /**

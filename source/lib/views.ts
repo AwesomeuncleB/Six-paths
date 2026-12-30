@@ -1,78 +1,87 @@
 import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
-import { isListed } from './market';
+import { find, howMany, read, tally, totalOf } from './db';
 import { unseal } from './private';
-import type { Listing, PublicUser, Store, User } from './types';
+import type { Category, User } from './types';
 
-/** What each role is allowed to see. Nothing outside these shapes leaves the server. */
-async function readable(u: User) {
+/** Lists on a dashboard show the newest records up to this number. Totals count everything. */
+const MANY = 200;
+const newest = { order: ['-created'], limit: MANY };
+const unique = (ids: (string | null | undefined)[]) => [...new Set(ids.filter(x => !!x))] as string[];
+
+export async function readable(u: User) {
   const p = publicUser(u);
   if (p.verification?.id?.details) p.verification.id.details = await unseal(p.verification.id.details);
   return p;
 }
 
-export async function dashboardView(s: Store, u: User) {
-  const byId = new Map(s.listings.map(l => [l.id, l]));
-  const listingsFor = (ids: string[]) => [...new Set(ids)].map(id => byId.get(id)).filter(Boolean) as Listing[];
-  const notices = s.notices.filter(n => n.userId === u.id).slice(0, 40);
-  const payments = s.payments.filter(p => p.userId === u.id);
-  const base = { user: await readable(u), notices, payments, settings: s.settings };
-  const people = (ids: (string | null)[]) => s.users.filter(x => ids.includes(x.id)).map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' }));
+/** What each role is allowed to see. Nothing outside these shapes leaves the server. */
+export async function dashboardView(u: User) {
+  const mine = { user_id: u.id };
+  const notices = find('notices', mine, { order: ['-created'], limit: 40 });
+  const payments = find('payments', mine, newest);
+  const paidByKind = tally('payments', mine, ['kind'], 'amount');
+  const user = await readable(u);
 
   if (u.role === 'tenant') {
-    const leases = s.leases.filter(x => x.tenantId === u.id);
-    const bookings = s.bookings.filter(x => x.userId === u.id);
-    const purchases = s.purchases.filter(x => x.userId === u.id);
-    const bills = s.bills.filter(x => x.userId === u.id);
-    const repairs = s.repairs.filter(x => x.reportedBy === u.id);
-    const ids = [...leases.map(x => x.listingId), ...bookings.map(x => x.listingId), ...purchases.map(x => x.listingId), ...payments.map(p => p.listingId ?? '')];
-    return { ...base, role: 'tenant' as const, leases, bookings, purchases, bills, repairs, listings: listingsFor(ids), people: people(repairs.map(r => r.repairerId)) };
+    const [n, p, kinds, [meta], leases, bookings, purchases, bills, repairs] = await read(notices, payments, paidByKind, find('meta'),
+      find('leases', { tenant_id: u.id }, { order: ['-ends'], limit: MANY }), find('bookings', mine, newest), find('purchases', mine, newest), find('bills', mine, { order: ['due'], limit: MANY }), find('repairs', { reported_by: u.id }, newest));
+    const [listings, people] = await read(
+      find('listings', { id: unique([leases, bookings, purchases, p].flat().map(x => x.listingId)) }), find('users', { id: unique(repairs.map(r => r.repairerId)) }));
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'tenant' as const, leases, bookings, purchases, bills, repairs, listings,
+      paid: totalOf(kinds.filter(k => k.by[0] !== 'wallet-topup')), people: people.map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' })) };
   }
   if (u.role === 'agent') {
-    const listings = s.listings.filter(l => l.agentId === u.id);
-    const ids = new Set(listings.map(l => l.id));
-    const nameOf = (id: string) => s.users.find(x => x.id === id)?.name ?? 'Client';
+    const [n, p, [meta], listings, commissions, status, perListing] = await read(notices, payments, find('meta'), find('listings', { agent_id: u.id }, newest), find('commissions', { agent_id: u.id }, newest),
+      tally('commissions', { agent_id: u.id }, ['status'], 'agent_amount'), tally('commissions', { agent_id: u.id }, ['listing_id'], 'agent_amount'));
+    const ids = listings.map(l => l.id);
+    const [leads, leases, sales] = await read(find('leads', { listing_id: ids }, newest), find('leases', { listing_id: ids, status: 'Active' }), find('purchases', { listing_id: ids }));
     // Who is in each of their spaces: names and dates only, no contact details.
+    const [people] = await read(find('users', { id: unique([...leases.map(x => x.tenantId), ...sales.map(x => x.userId)]) }));
+    const nameOf = (id: string) => people.find(x => x.id === id)?.name ?? 'Client';
     const occupants = [
-      ...s.leases.filter(x => ids.has(x.listingId) && x.status === 'Active').map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
-      ...s.purchases.filter(x => ids.has(x.listingId)).map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
+      ...leases.map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
+      ...sales.map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
     ];
-    return { ...base, role: 'agent' as const, listings, occupants, commissions: s.commissions.filter(c => c.agentId === u.id), leads: s.leads.filter(l => ids.has(l.listingId)) };
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, listings, occupants, commissions, leads,
+      totals: Object.fromEntries(status.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>>, earned: Object.fromEntries(perListing.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>> };
   }
   if (u.role === 'repairer') {
-    const jobs = s.repairs.filter(r => r.repairerId === u.id);
-    return { ...base, role: 'repairer' as const, jobs, listings: listingsFor(jobs.map(j => j.listingId)) };
+    const [n, p, kinds, [meta], jobs] = await read(notices, payments, paidByKind, find('meta'), find('repairs', { repairer_id: u.id }, newest));
+    const [listings] = await read(find('listings', { id: unique(jobs.map(j => j.listingId)) }));
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'repairer' as const, jobs, listings, paid: totalOf(kinds.filter(k => k.by[0] === 'repair-payout')) };
   }
-  // A sub-admin's browser gets only the areas they can open. Other areas get names, where a table needs them.
-  const can = (...list: Area[]) => list.some(x => canOpen(u, x));
+
+  // Admins get totals here. Their lists load by themselves, one page at a time (lib/admin-lists.ts).
+  // A sub-admin gets only the areas they can open.
+  const can = (area: Area) => canOpen(u, area);
   const boss = isSuper(u);
-  const person = async (x: User): Promise<PublicUser> => {
-    if (can('people', 'verification')) {
-      const p = await readable(x);
-      return can('verification') ? p : { ...p, verification: undefined };
-    }
-    return { id: x.id, name: x.name, role: x.role, lister: x.lister, trade: x.trade, status: x.status, email: '', phone: '', wallet: 0, createdAt: x.createdAt };
-  };
-  // Only the people that a table here names. The People list loads by itself, one page at a time.
-  const needed = new Set<string | null>([
-    ...s.users.filter(x => (x.role === 'admin' && boss) || (['agent', 'repairer'].includes(x.role) && x.status === 'Active') || (can('verification') && Object.values(x.verification ?? {}).some(c => c?.status === 'Submitted'))).map(x => x.id),
-    ...s.listings.map(l => l.agentId), ...s.leases.map(l => l.tenantId), ...s.purchases.map(p => p.userId), ...s.payments.map(p => p.userId), ...s.repairs.map(r => r.repairerId), ...s.commissions.map(c => c.agentId),
-  ].filter(id => boss || !id || s.users.find(x => x.id === id)?.role !== 'admin'));
+  const [n, [meta], admins, kinds, categories, earned, places, jobs, payouts, dueCommissions, pendingPeople, reviews, newLeads, repairers, agents] = await read(
+    notices, find('meta'), find('users', { role: 'admin' }),
+    tally('payments', {}, ['kind'], 'amount'), tally('payments', {}, ['kind', 'category'], 'amount'), tally('commissions', { status: { not: 'Pending' } }, [], 'company_amount'),
+    tally('listings', {}, ['status', 'category']), tally('repairs', {}, ['status']), tally('repairs', { payout: 'Due' }), tally('commissions', { status: 'Due', agent_id: { not: null } }),
+    tally('users', { status: 'Pending' }), tally('users', { review: 1 }), tally('leads', { status: 'New' }),
+    find('users', { role: 'repairer', status: 'Active', verified: can('repairs') ? 1 : -1 }, { limit: MANY }), find('users', { role: 'agent', status: can('listings') ? 'Active' : '' }, { limit: 500 }));
+  // Money from clients. Top-ups are counted when they are spent, and payouts go the other way.
+  const income = (k: unknown) => !['wallet-topup', 'commission-payout', 'repair-payout', 'subscription'].includes(String(k));
+  const rentals = places.filter(x => ['house-rent', 'shop', 'office'].includes(String(x.by[1])) && x.by[0] !== 'Pending approval');
+  const jobsWith = (...s: string[]) => howMany(jobs.filter(x => s.includes(String(x.by[0]))));
   return {
-    ...base,
-    role: 'admin' as const,
-    boss,
-    listings: can('listings', 'repairs', 'payouts') ? s.listings : [],
-    users: await Promise.all(s.users.filter(x => needed.has(x.id) || x.id === u.id).map(person)),
-    pendingPeople: can('people') ? s.users.filter(x => x.status === 'Pending').length : 0,
-    activity: boss ? (s.activity ?? []).slice(0, 100) : [],
-    allPayments: can('payouts') ? s.payments : [],
-    leases: can('listings', 'payouts') ? s.leases : [],
-    bookings: can('listings', 'payouts') ? s.bookings : [],
-    purchases: can('listings', 'payouts') ? s.purchases : [],
-    repairs: can('repairs', 'payouts') ? s.repairs : [],
-    commissions: can('payouts') ? s.commissions : [],
-    leads: can('listings') ? s.leads : [],
+    user, notices: n, settings: meta.settings, role: 'admin' as const, boss,
+    admins: await Promise.all(admins.filter(x => boss || x.id === u.id).map(readable)),
+    repairers: repairers.map(x => ({ id: x.id, name: x.name, trade: x.trade ?? '' })),
+    agents: agents.map(x => ({ id: x.id, name: x.name })),
+    badges: {
+      pendingListings: can('listings') ? howMany(places.filter(x => x.by[0] === 'Pending approval')) : 0, newLeads: can('listings') ? howMany(newLeads) : 0,
+      repairs: can('repairs') ? jobsWith('Reported', 'Declined', 'Completed') : 0, payouts: can('payouts') ? howMany(payouts) + howMany(dueCommissions) : 0,
+      people: can('people') ? howMany(pendingPeople) : 0, reviews: can('verification') ? howMany(reviews) : 0,
+    },
+    overview: can('payouts') ? {
+      revenue: totalOf(kinds.filter(k => income(k.by[0]))), payments: howMany(kinds.filter(k => income(k.by[0]))), subscriptions: totalOf(kinds.filter(k => k.by[0] === 'subscription')),
+      commission: totalOf(earned), rentals: howMany(rentals), occupied: howMany(rentals.filter(x => x.by[0] === 'Occupied')),
+      openRepairs: howMany(jobs) - jobsWith('Confirmed'), unassigned: jobsWith('Reported'),
+      byCategory: Object.fromEntries((['house-rent', 'house-sale', 'shortlet', 'hotel', 'shop', 'office', 'land'] as Category[]).map(c => [c, totalOf(categories.filter(x => x.by[1] === c && income(x.by[0])))])) as Record<Category, number>,
+    } : null,
   };
 }
 
@@ -81,6 +90,3 @@ export type TenantView = Extract<DashboardView, { role: 'tenant' }>;
 export type AgentView = Extract<DashboardView, { role: 'agent' }>;
 export type RepairerView = Extract<DashboardView, { role: 'repairer' }>;
 export type AdminView = Extract<DashboardView, { role: 'admin' }>;
-
-/** Listings anyone can browse. */
-export const publicListings = (s: Store) => s.listings.filter(l => isListed(s, l));

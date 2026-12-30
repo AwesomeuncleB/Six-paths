@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { isDemo } from '@/lib/demo';
 import { resetEmail } from '@/lib/emails';
 import { hashCode, messenger, newCode } from '@/lib/messenger';
-import { count, isOver } from '@/lib/limit';
-import { getStore, updateStore } from '@/lib/store';
+import { find, read } from '@/lib/db';
+import { count, isOver, limitsNamed } from '@/lib/limit';
+import { change } from '@/lib/store';
 
 const schema = z.object({ email: z.string().trim().toLowerCase().email().max(200) });
 const MINUTES = 10;
@@ -18,16 +19,18 @@ export async function POST(request: Request) {
   const { email } = parsed.data;
   const reply = Response.json({ ok: true });
   try {
-    const user = (await getStore()).users.find(u => u.email.toLowerCase() === email);
+    const [[user]] = await read(find('users', { email }));
     if (!user || user.status === 'Suspended' || isDemo(email)) return reply;
-    if (isOver(await getStore(), `forgot:${user.id}`, 5)) return reply;
+    const name = `forgot:${user.id}`;
+    const [[asked]] = await read(limitsNamed(name));
+    if (isOver(asked, 5)) return reply;
     // One email a minute, and 5 an hour, at most.
     if (user.security?.resetExpires && new Date(user.security.resetExpires).getTime() - Date.now() > (MINUTES - 1) * 60_000) return reply;
     const code = newCode();
     const resetHash = await hashCode(user.id, code);
-    await updateStore(s => {
-      count(s, `forgot:${user.id}`);
-      const u = s.users.find(x => x.id === user.id)!;
+    await change(w => w.load(find('users', { id: user.id }), limitsNamed(name)), s => {
+      count(s, name);
+      const u = s.users[0];
       u.security = { ...u.security, resetHash, resetExpires: new Date(Date.now() + MINUTES * 60_000).toISOString() };
     });
     if (dev && messenger.simulated('email')) console.log(`Password reset code for ${email}: ${code}`);

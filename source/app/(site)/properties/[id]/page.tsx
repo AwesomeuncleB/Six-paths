@@ -14,43 +14,43 @@ import { SaveButton } from '@/components/site/save-button';
 import { Button } from '@/components/ui/button';
 import { categoryOf, flowOf, money } from '@/lib/catalog';
 import { currentUser } from '@/lib/session';
-import { getStore } from '@/lib/store';
 import { listingData, listingText, seo, shareImage } from '@/lib/seo';
-import { browsePath, listingFromSlug, listingPath } from '@/lib/urls';
-import { publicListings } from '@/lib/views';
+import { browsePath, listingPath } from '@/lib/urls';
+import { find, read } from '@/lib/db';
+import { listingAt, similarTo } from '@/lib/listings';
+import { tick } from '@/lib/tick';
 import { isVerified } from '@/lib/verification';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const listing = listingFromSlug(publicListings(await getStore()), id);
-  if (!listing) return { title: 'Page not found', robots: { index: false, follow: true } };
+  const listing = await listingAt(id);
+  if (!listing || !isListed(listing)) return { title: 'Page not found', robots: { index: false, follow: true } };
   return seo({ ...listingText(listing), path: listingPath(listing), image: shareImage(listing), index: listing.status === 'Available' });
 }
 
 export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const store = await getStore();
-  const session = await currentUser();
-  const me = session?.user;
-  const found = listingFromSlug(store.listings, id);
+  await tick();
+  const [me, found] = await Promise.all([currentUser(), listingAt(id)]);
   // Admins and the listing's own agent manage it from their dashboard, not the client page.
   if (found && me && (me.role === 'admin' || found.agentId === me.id)) redirect(`/dashboard?tab=listings&listing=${found.id}`);
-  const listing = found && isListed(store, found) ? found : null;
+  const listing = found && isListed(found) ? found : null;
   if (!listing) notFound();
+  const mineOnly = { listing_id: listing.id, user_id: me?.id ?? '' };
+  const [[agent], similar, [lease], [purchase], bills] = await read(
+    find('users', { id: listing.agentId ?? '' }), similarTo(listing),
+    find('leases', { listing_id: listing.id, tenant_id: me?.id ?? '', status: 'Active' }), find('purchases', mineOnly), find('bills', { ...mineOnly, status: 'Due' }, { order: ['due'], limit: 1 }),
+  );
   const viewer = me ? { role: me.role, wallet: me.wallet, verified: isVerified(me) } : null;
-  const lease = me && store.leases.find(x => x.listingId === listing.id && x.tenantId === me.id && x.status === 'Active');
-  const purchase = me && store.purchases.find(x => x.listingId === listing.id && x.userId === me.id);
-  const nextBill = lease ? store.bills.filter(b => b.listingId === listing.id && b.userId === me!.id && b.status === 'Due').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0] : undefined;
+  const nextBill = lease ? bills[0] : undefined;
   const mine = lease
     ? { kind: 'lease' as const, start: lease.start, end: lease.end, next: nextBill ? { label: nextBill.label, amount: nextBill.amount, due: nextBill.dueDate } : null }
     : purchase ? { kind: 'purchase' as const, status: purchase.status, paid: purchase.schedule.filter(x => x.status === 'Paid').reduce((t, x) => t + x.amount, 0), total: purchase.total }
       : null;
-  const agent = listing.agentId ? store.users.find(u => u.id === listing.agentId) : null;
   const c = categoryOf(listing.category);
   const flow = flowOf(listing);
-  const similar = publicListings(store).filter(l => l.category === listing.category && l.id !== listing.id && l.status === 'Available').slice(0, 4);
   const facts = [
     listing.beds > 0 && { icon: BedDouble, label: `${listing.beds} bedroom${listing.beds > 1 ? 's' : ''}` },
     listing.baths > 0 && { icon: Bath, label: `${listing.baths} bathroom${listing.baths > 1 ? 's' : ''}` },

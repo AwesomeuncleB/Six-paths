@@ -5,7 +5,8 @@ import { isDemo } from '@/lib/demo';
 import { adminUrl, rightHost } from '@/lib/hosts';
 import { siteUrl } from '@/lib/seo';
 import { hashCode } from '@/lib/messenger';
-import { updateStore } from '@/lib/store';
+import { find } from '@/lib/db';
+import { change } from '@/lib/store';
 
 const schema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
@@ -23,8 +24,8 @@ export async function POST(request: Request) {
   try {
     const { hash, salt } = await hashPassword(password);
     const now = new Date().toISOString();
-    const user = await updateStore(async s => {
-      const u = s.users.find(x => x.email.toLowerCase() === email);
+    const user = await change(w => w.load(find('users', { email })), async s => {
+      const u = s.users[0];
       if (!u?.security?.resetHash || isDemo(email) || u.status === 'Suspended') return null;
       // Wrong codes count for an hour, also across new codes, so asking for more codes gives no extra tries.
       const sec = u.security;

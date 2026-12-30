@@ -11,6 +11,8 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data as T;
 }
 
+export const CHANGED = 'sixpaths:changed';
+
 /** Run a server action, toast the outcome and refresh server data. */
 export function useAction() {
   const router = useRouter();
@@ -24,6 +26,8 @@ export function useAction() {
       if (result.checkoutUrl) return result;
       if (!opts.quiet) toast.success(result.message);
       router.refresh();
+      // Lists that load by themselves listen for this.
+      window.dispatchEvent(new Event(CHANGED));
       return result;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Something went wrong.');

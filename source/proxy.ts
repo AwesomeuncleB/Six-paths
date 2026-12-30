@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE } from '@/lib/auth';
 import { isAdminHost } from '@/lib/hosts';
 import { siteUrl } from '@/lib/seo';
-import { getStore } from '@/lib/store';
-import { browsePath, cityFromSlug, hasCityPage, listingFromSlug, listingPath, typeFromSlug, type BrowseValues } from '@/lib/urls';
+import { listingAt, openCounts } from '@/lib/listings';
+import { browsePath, cityFromSlug, hasCityPage, listingPath, typeFromSlug, type BrowseValues } from '@/lib/urls';
 import { categories } from '@/lib/catalog';
 
 export const config = { matcher: ['/((?!_next/|api/|.*\\..*).*)'] };
@@ -38,12 +38,12 @@ export async function proxy(request: NextRequest) {
     const type = categories.find(c => c.id === category)?.id;
     if (!type) return NextResponse.next();
     const known = city && cityFromSlug(city);
-    return go(browsePath({ ...values, city: known || undefined }, !!known && hasCityPage((await getStore()).listings, type, known)), 301);
+    return go(browsePath({ ...values, city: known || undefined }, !!known && hasCityPage(await openCounts(), type, known)), 301);
   }
 
   if (first === 'properties') {
     if (third) return NextResponse.next();
-    const listing = listingFromSlug((await getStore()).listings, second);
+    const listing = await listingAt(second);
     if (!listing || listing.status === 'Pending approval') return NextResponse.next();
     // A signed-in buyer can still open the listing they bought.
     if (listing.status === 'Sold' && !request.cookies.has(SESSION_COOKIE)) return NextResponse.rewrite(new URL('/sold', request.url), { status: 410 });
@@ -55,7 +55,7 @@ export async function proxy(request: NextRequest) {
   const named = second ?? values.city;
   const city = named && cityFromSlug(named);
   if (!type || third || !city) return NextResponse.next();
-  const exists = hasCityPage((await getStore()).listings, type, city);
+  const exists = hasCityPage(await openCounts(), type, city);
   const right = browsePath({ ...values, category: type, city }, exists);
   if (second && exists) return second === city.toLowerCase() ? NextResponse.next() : go(right, 301);
   // The number of listings in a city changes, so these two are temporary.

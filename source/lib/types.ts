@@ -24,6 +24,10 @@ export type Listing = {
   /** Floor area in m², or plot area for land. */
   size: number;
   image: string;
+  /** True while the person who listed it is suspended. */
+  hidden?: boolean;
+  /** When the listing went back on the market. Not set means it did not change since it was added. */
+  changedAt?: string;
   /** IDs of uploaded photos, main photo first. */
   photos?: string[];
   amenities: string[];
@@ -121,6 +125,8 @@ export type Payment = {
   reference: string;
   userId: string;
   listingId: string | null;
+  /** The type of the listing, for totals. */
+  category?: Category;
   kind: PaymentKind;
   label: string;
   amount: number;
@@ -253,8 +259,11 @@ export type PaymentIntent = {
 
 export type Activity = { id: string; userId: string; name: string; text: string; date: string };
 
+/** Times (ms) of recent requests under one name. See lib/limit.ts. */
+export type Limit = { id: string; times: number[] };
+
+/** A set of records. Actions get only the ones that they need. See lib/scope.ts. */
 export type Store = {
-  version: number;
   listings: Listing[];
   users: User[];
   payments: Payment[];
@@ -266,10 +275,10 @@ export type Store = {
   commissions: Commission[];
   leads: Lead[];
   notices: Notice[];
-  intents?: PaymentIntent[];
-  /** What admins did, newest first. */
-  activity?: Activity[];
-  /** Times (ms) of recent requests, by limit name. See lib/limit.ts. */
-  limits?: Record<string, number[]>;
+  /** Payments sent to Monnify. */
+  intents: PaymentIntent[];
+  /** What admins did. */
+  activity: Activity[];
+  limits: Limit[];
   settings: Settings;
 };

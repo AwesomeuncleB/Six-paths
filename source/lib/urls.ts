@@ -13,15 +13,14 @@ const slugify = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '
 /** /properties/3-bedroom-bungalow-barnawa-kaduna-l-rent-1. Only the ID at the end finds the listing. */
 export const listingPath = (l: Pick<Listing, 'id' | 'title' | 'city'>) => `/properties/${slugify(`${l.title} ${l.city}`)}-${l.id}`;
 
-/** Finds a listing from its address. The longest ID that matches wins, because IDs can contain hyphens. */
-export function listingFromSlug<T extends Pick<Listing, 'id'>>(listings: T[], slug: string): T | undefined {
-  return listings.filter(l => slug === l.id || slug.endsWith(`-${l.id}`)).sort((a, b) => b.id.length - a.id.length)[0];
-}
+/** Every ID that an address could end with, longest first, because IDs can contain hyphens. */
+export const idsInSlug = (slug: string) => { const p = slug.split('-'); return p.map((_, i) => p.slice(i).join('-')).slice(0, 80); };
 
+/** How many available listings there are for each type and city. */
+export type Counts = { category: Category; city: string; n: number }[];
 /** A type and city page exists only with this many available listings. */
 export const MIN_CITY_LISTINGS = 2;
-export const hasCityPage = (listings: Listing[], category: Category, city: string) =>
-  listings.filter(l => l.status === 'Available' && l.category === category && l.city === city).length >= MIN_CITY_LISTINGS;
+export const hasCityPage = (counts: Counts, category: Category, city: string) => (counts.find(c => c.category === category && c.city === city)?.n ?? 0) >= MIN_CITY_LISTINGS;
 
 export type BrowseValues = Partial<Record<'category' | 'city' | 'q' | 'max' | 'beds' | 'sort' | 'page', string>>;
 

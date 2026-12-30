@@ -156,7 +156,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
         <div className="grid gap-4 sm:grid-cols-3">
           <Stat tone="dark" icon={Wallet} label="Wallet balance" value={money(view.user.wallet)} hint="Use it for rent, bills and bookings" />
           <Stat icon={Receipt} label="Outstanding" value={money(outstanding)} />
-          <Stat icon={CreditCard} label="Paid to date" value={money(view.payments.filter(p => p.kind !== 'wallet-topup').reduce((s, p) => s + p.amount, 0))} />
+          <Stat icon={CreditCard} label="Paid to date" value={money(view.paid)} />
         </div>
         <Panel title="Due now and upcoming">
           <Table head={['Item', 'Property', 'Due', 'Amount', '']} empty="Nothing due."

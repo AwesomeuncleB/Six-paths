@@ -2,7 +2,9 @@ import { Quote, runAction, type Action, type ActionResult } from './actions';
 import { adminsFor } from './access';
 import { money } from './catalog';
 import { checkoutStatus, newReference, payMode, startCheckout } from './gateway';
-import { AppError, getStore, updateStore } from './store';
+import { find, read } from './db';
+import { loadFor } from './scope';
+import { AppError, change, Work } from './store';
 import type { PaymentIntent } from './types';
 
 const DAY = 86400000;
@@ -16,7 +18,9 @@ export const needsCheckout = (a: Action): a is Action & { method: 'card' | 'tran
  */
 export async function startPayment(userId: string | null, action: Action & { method: 'card' | 'transfer' | 'ussd' }, origin: string): Promise<ActionResult> {
   if (payMode() === 'closed') throw new AppError('Card, transfer and USSD payments are not open yet.');
-  const store = structuredClone(await getStore());
+  const work = new Work();
+  await loadFor(work, userId, action);
+  const { store } = work;
   const quote = await runAction(store, userId, action, { quote: true }).then(() => null, e => { if (e instanceof Quote) return e; throw e; });
   const user = store.users.find(u => u.id === userId);
   if (!quote || !user) throw new AppError('This payment could not start. Please try again.');
@@ -24,11 +28,7 @@ export async function startPayment(userId: string | null, action: Action & { met
   const amount = Math.round(quote.amount * 100) / 100;
   const checkout = await startCheckout({ reference, amount, label: quote.label, name: user.name, email: user.email, method: action.method, returnUrl: `${origin}/payments/${reference}` })
     .catch(e => { console.error('Checkout did not start', e); throw new AppError('We could not reach the payment page. You have not paid. Please try again.'); });
-  await updateStore(s => {
-    // Finished payments are already in the payment history. Unpaid ones are kept for 30 days in case a transfer arrives late.
-    s.intents = (s.intents ?? []).filter(i => Date.now() - new Date(i.createdAt).getTime() < 30 * DAY);
-    s.intents.push({ reference, transaction: checkout.transaction, userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, status: 'Pending', createdAt: new Date().toISOString() });
-  });
+  await change(async () => {}, s => { s.intents.push({ reference, transaction: checkout.transaction, userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, status: 'Pending', createdAt: new Date().toISOString() }); });
   return { message: 'Opening the payment page.', reference, checkoutUrl: checkout.url };
 }
 
@@ -40,7 +40,7 @@ const finished = (i: PaymentIntent): PaymentState => ({ status: i.status === 'Cr
  * webhook call this, in any order and any number of times. Pass userId to limit it to that person's payments.
  */
 export async function confirmPayment(reference: string, userId?: string): Promise<PaymentState | null> {
-  const intent = (await getStore()).intents?.find(i => i.reference === reference && (!userId || i.userId === userId));
+  const intent = (await read(find('intents', { id: reference, user_id: userId })))[0][0];
   if (!intent) return null;
   if (intent.status !== 'Pending') return finished(intent);
   const base = { amount: intent.amount, label: intent.label };
@@ -51,25 +51,28 @@ export async function confirmPayment(reference: string, userId?: string): Promis
   if (result.status !== 'PAID' && result.status !== 'OVERPAID') return { ...base, status: 'failed', message: 'This payment did not go through. You can try again.' };
   if (result.paid + 0.01 < intent.amount) throw new Error(`Monnify marked ${reference} as paid, but the amount is short.`);
 
-  return updateStore(async s => {
-    const i = s.intents?.find(x => x.reference === reference);
+  return change(async w => {
+    await w.load(find('intents', { id: reference }));
+    await loadFor(w, intent.userId, intent.action);
+  }, async s => {
+    const i = s.intents.find(x => x.reference === reference);
     if (!i) throw new Error(`Payment ${reference} was lost before it could finish`);
     // The other caller was first.
     if (i.status !== 'Pending') return finished(i);
     const method = result.method ?? ('method' in i.action ? i.action.method : 'card');
-    const note = (who: string, text: string) => s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId: who, text, date: new Date().toISOString(), read: false });
+    const note = (who: string, text: string) => s.notices.push({ id: crypto.randomUUID().slice(0, 12), userId: who, text, date: new Date().toISOString(), read: false });
     // Run on a copy, so an action that fails part of the way changes nothing.
     const copy = structuredClone(s);
     try {
       const done = await runAction(copy, i.userId, i.action, { reference, amount: i.amount, method });
       Object.assign(s, copy);
-      Object.assign(s.intents!.find(x => x.reference === reference)!, { status: 'Done', message: done.message });
+      Object.assign(s.intents.find(x => x.reference === reference)!, { status: 'Done', message: done.message });
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       // For example, somebody else rented the space first. The money is real, so it goes to the payer's wallet.
       const payer = s.users.find(u => u.id === i.userId)!;
       payer.wallet += i.amount;
-      s.payments.unshift({ id: crypto.randomUUID().slice(0, 12), reference, userId: payer.id, listingId: i.listingId, kind: 'wallet-topup', label: `Returned to wallet: ${i.label}`, amount: Math.round(i.amount), method, status: 'Successful', date: new Date().toISOString() });
+      s.payments.unshift({ id: crypto.randomUUID().slice(0, 12), reference, userId: payer.id, listingId: i.listingId, category: s.listings.find(l => l.id === i.listingId)?.category, kind: 'wallet-topup', label: `Returned to wallet: ${i.label}`, amount: Math.round(i.amount), method, status: 'Successful', date: new Date().toISOString() });
       Object.assign(i, { status: 'Credited', message: `${e.message} We added ${money(i.amount)} to your wallet.` });
       note(payer.id, i.message!);
       adminsFor(s, 'payouts').forEach(a => note(a.id, `${payer.name} paid ${money(i.amount)} for "${i.label}", but it could not be completed. The money is in their wallet.`));
@@ -78,6 +81,6 @@ export async function confirmPayment(reference: string, userId?: string): Promis
       s.users.find(u => u.id === intent.userId)!.wallet += result.extra;
       note(intent.userId, `You paid ${money(result.extra)} more than the price. We added it to your wallet.`);
     }
-    return finished(s.intents!.find(x => x.reference === reference)!);
+    return finished(s.intents.find(x => x.reference === reference)!);
   });
 }

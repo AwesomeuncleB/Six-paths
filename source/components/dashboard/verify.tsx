@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { BadgeCheck, CheckCircle2, Clock, FileUp, Mail, Phone, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { Pager, useList } from './paged';
 import { Modal, Panel, SmallButton, Table, fieldClass, labelClass } from './ui';
 import { shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
@@ -123,17 +124,18 @@ function DocumentForm({ check, onClose }: { check: CheckId; onClose: () => void 
 }
 
 /** Admin queue: every document waiting for a decision. */
-export function VerificationQueue({ users }: { users: PublicUser[] }) {
+export function VerificationQueue() {
   const { run, busy } = useAction();
   const [rejecting, setRejecting] = useState<{ userId: string; check: CheckId; name: string } | null>(null);
   const [note, setNote] = useState('');
-  const queue = users.flatMap(u => requiredChecks(u).filter(c => checkStatus(u.verification, c) === 'Submitted').map(c => ({ u, c, item: u.verification![c]! })));
+  const { data, setPage } = useList('reviews');
+  const queue = (data?.rows ?? []).flatMap(u => requiredChecks(u).filter(c => checkStatus(u.verification, c) === 'Submitted').map(c => ({ u, c, item: u.verification![c]! })));
   const roleName = (u: PublicUser) => u.role === 'tenant' ? 'Client' : u.role === 'repairer' ? 'Repairer' : u.lister === 'owner' ? 'Owner' : 'Agent';
   return (
     <>
       <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Document storage is not connected yet, so only file names are saved. Ask the person to show you the document before you approve it.</p>
       <Panel title="Waiting for review" description={queue.length ? `${queue.length} document${queue.length === 1 ? '' : 's'} to check` : undefined}>
-        <Table head={['Person', 'Check', 'Details', 'File', 'Sent', '']} empty="Nothing to review."
+        <Table head={['Person', 'Check', 'Details', 'File', 'Sent', '']} empty={data ? 'Nothing to review.' : 'Loading'}
           rows={queue.map(({ u, c, item }) => [
             <span key="n"><span className="block font-medium">{u.name}</span><span className="text-xs text-muted-foreground">{roleName(u)}</span></span>,
             checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <span key="f" className="font-mono text-xs">{item.file}</span>, shortDate(item.updatedAt),
@@ -142,6 +144,7 @@ export function VerificationQueue({ users }: { users: PublicUser[] }) {
               <SmallButton variant="outline" disabled={busy} onClick={() => { setNote(''); setRejecting({ userId: u.id, check: c, name: u.name }); }}>Reject</SmallButton>
             </span>,
           ])} />
+        {data && <Pager data={data} setPage={setPage} />}
       </Panel>
       {rejecting && (
         <Modal open onClose={() => setRejecting(null)} title={`Reject ${checkDefs[rejecting.check].label.toLowerCase()}`} description={`${rejecting.name} will see your reason and can send it again.`}>
