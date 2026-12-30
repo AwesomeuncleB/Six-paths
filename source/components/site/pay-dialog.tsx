@@ -4,29 +4,42 @@ import { CheckCircle2, CreditCard, Landmark, ShieldCheck, Smartphone, Wallet } f
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { methods, money, type QuoteLine } from '@/lib/catalog';
+import { usePayMode } from './pay-mode';
+import type { PayMode } from '@/lib/gateway';
 import type { ActionResult } from '@/lib/actions';
 import type { PaymentMethod } from '@/lib/types';
 
+const notes: Partial<Record<PayMode, string>> = {
+  test: 'Test mode: no real money moves. The payment is recorded as successful.',
+  sandbox: 'Test mode: the Monnify test page opens. No real money moves.',
+  closed: 'Card, transfer and USSD payments are not open yet.',
+};
 const methodIcon = { card: CreditCard, transfer: Landmark, ussd: Smartphone, wallet: Wallet };
 
 /**
- * Checkout used by every payment in the app. The gateway is simulated (see lib/gateway.ts), so no card
- * or bank details are collected here; a live gateway would take over at the "Pay" step with its own hosted page.
+ * Checkout used by every payment in the app. The wallet pays here. Card, transfer and USSD go to Monnify's page,
+ * which sends the payer back to /payments/[reference]. Without Monnify keys they are test payments and finish here.
  */
 export function PayDialog({ open, onClose, title, lines, dueNow, summary, wallet, allowWallet = true, onPay }: {
   open: boolean; onClose: () => void; title: string; lines: QuoteLine[]; dueNow: number; summary?: string;
   wallet?: number; allowWallet?: boolean; onPay: (m: PaymentMethod) => Promise<ActionResult | null>;
 }) {
   const [method, setMethod] = useState<PaymentMethod>('card');
+  const mode = usePayMode();
   const [stage, setStage] = useState<'choose' | 'paying' | 'done'>('choose');
   const [result, setResult] = useState<ActionResult | null>(null);
   const options = methods.filter(m => m.id !== 'wallet' || (allowWallet && wallet !== undefined));
+  const closed = mode === 'closed' && method !== 'wallet';
   const short = method === 'wallet' && (wallet ?? 0) < dueNow;
 
   async function pay() {
     setStage('paying');
     const r = await onPay(method);
-    if (r) { setResult(r); setStage('done'); } else setStage('choose');
+    if (r?.checkoutUrl) {
+      window.location.assign(r.checkoutUrl);
+      // If the payer comes back with the Back button, the window is ready to use again.
+      setTimeout(() => setStage('choose'), 5000);
+    } else if (r) { setResult(r); setStage('done'); } else setStage('choose');
   }
   function close() {
     onClose();
@@ -82,13 +95,13 @@ export function PayDialog({ open, onClose, title, lines, dueNow, summary, wallet
               </div>
             </fieldset>
             <p className="text-sm text-text-muted">
-              {method === 'card' && 'You will confirm on the secure card page.'}
+              {method === 'card' && 'You will enter your card on the secure Monnify page.'}
               {method === 'transfer' && 'A one-time account number is generated for this payment. Your payment is confirmed once the transfer lands.'}
-              {method === 'ussd' && 'You will get a short code to dial from the phone number linked to your bank.'}
+              {method === 'ussd' && 'Choose USSD on the Monnify page. You will get a short code to dial.'}
               {method === 'wallet' && (short ? 'Your wallet balance is too low. Top up from your dashboard or choose another method.' : 'The amount is taken from your Six Paths wallet straight away.')}
             </p>
-            <div className="flex items-start gap-2 rounded-card border border-warning-line bg-warning-soft p-3 text-sm text-warning"><ShieldCheck className="mt-0.5 size-4 shrink-0" />Test mode: no real money moves. The payment is recorded as successful.</div>
-            <Button onClick={pay} disabled={short} loading={stage === 'paying'} className="w-full">Pay {money(dueNow)}</Button>
+            {notes[mode] && method !== 'wallet' && <div className="flex items-start gap-2 rounded-card border border-warning-line bg-warning-soft p-3 text-sm text-warning"><ShieldCheck className="mt-0.5 size-4 shrink-0" />{notes[mode]}</div>}
+            <Button onClick={pay} disabled={short || closed} loading={stage === 'paying'} className="w-full">Pay {money(dueNow)}</Button>
           </>
         )}
       </DialogContent>

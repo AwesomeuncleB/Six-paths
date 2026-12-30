@@ -63,7 +63,7 @@ export function VerificationPanel({ user }: { user: PublicUser }) {
                     <SmallButton onClick={() => setDoc(id)}>{status === 'Rejected' ? 'Send again' : 'Upload'}</SmallButton>
                   )}
                 </div>
-                {status !== 'Verified' && def.kind === 'code' && <CodeStep check={id as 'email' | 'phone'} to={id === 'email' ? user.email : user.phone} sent={status === 'Code sent'} />}
+                {status !== 'Verified' && status !== 'Submitted' && def.kind === 'code' && <CodeStep check={id as 'email' | 'phone'} to={id === 'email' ? user.email : user.phone} sent={status === 'Code sent'} />}
               </li>
             );
           })}
@@ -131,6 +131,7 @@ export function VerificationQueue({ users }: { users: PublicUser[] }) {
   const roleName = (u: PublicUser) => u.role === 'tenant' ? 'Client' : u.role === 'repairer' ? 'Repairer' : u.lister === 'owner' ? 'Owner' : 'Agent';
   return (
     <>
+      <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Document storage is not connected yet, so only file names are saved. Ask the person to show you the document before you approve it.</p>
       <Panel title="Waiting for review" description={queue.length ? `${queue.length} document${queue.length === 1 ? '' : 's'} to check` : undefined}>
         <Table head={['Person', 'Check', 'Details', 'File', 'Sent', '']} empty="Nothing to review."
           rows={queue.map(({ u, c, item }) => [

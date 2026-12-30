@@ -6,28 +6,67 @@ import type { Store } from './types';
 
 /**
  * Whole-app state lives in one JSON document, saved in the first backend that is available:
- * 1. Cloudflare D1 (`workspace` table) when running on Cloudflare Workers.
- * 2. Upstash Redis / Vercel KV when its REST URL and token are set. Use this on Vercel:
- *    serverless functions do not share memory or temp files, so without it data will not persist.
- * 3. A temp file plus process memory, for local development.
+ * 1. Turso, when TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are set. Works on every host.
+ * 2. Cloudflare D1 when running on Cloudflare Workers.
+ * 3. Upstash Redis / Vercel KV when its REST URL and token are set.
+ * 4. A temp file plus process memory, for local development. Serverless hosts do not share memory
+ *    or temp files, so without one of the first three, data will not persist there.
  */
-const KEY = `sixpaths:store:v${STORE_VERSION}`;
-const TMP_FILE = path.join(process.env.TMPDIR || process.env.TEMP || '/tmp', `sixpaths_store_v${STORE_VERSION}.json`);
+// Real money gets its own record, so test accounts and test wallet balances can never be spent on a live site.
+const MODE = process.env.MONNIFY_ENV === 'live' ? 'live' : 'store';
+const KEY = `sixpaths:${MODE}:v${STORE_VERSION}`;
+const TMP_FILE = path.join(process.env.TMPDIR || process.env.TEMP || '/tmp', `sixpaths_${MODE}_v${STORE_VERSION}.json`);
 
 type Snapshot = { data: Store; revision: number };
 // Shared through globalThis so every route in the same process sees one copy.
 const g = globalThis as unknown as { __sixpathsStore?: Snapshot | null };
 
-async function cloudflareDb() {
+/** Turso and Cloudflare D1 both speak SQLite, so they share the same statements. */
+type Sql = (sql: string, ...args: (string | number)[]) => Promise<{ rows: (string | number | null)[][]; changes: number }>;
+
+function tursoConfig() {
+  const url = process.env.TURSO_DATABASE_URL?.trim();
+  const token = process.env.TURSO_AUTH_TOKEN?.trim();
+  return url && token ? { url: url.replace(/^libsql:/, 'https:').replace(/\/$/, ''), token } : null;
+}
+
+type TursoValue = { type: 'null' } | { type: 'integer' | 'text' | 'float'; value: string | number };
+type TursoReply = { results?: { type: 'ok' | 'error'; error?: { message: string }; response?: { result?: { rows: TursoValue[][]; affected_row_count: number } } }[] };
+
+const turso: Sql = async (sql, ...args) => {
+  const { url, token } = tursoConfig()!;
+  const stmt = { sql, args: args.map(v => (typeof v === 'number' ? { type: 'integer', value: String(v) } : { type: 'text', value: v })) };
+  const r = await fetch(`${url}/v2/pipeline`, {
+    method: 'POST', cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: [{ type: 'execute', stmt }, { type: 'close' }] }),
+  });
+  const first = ((await r.json().catch(() => ({}))) as TursoReply).results?.[0];
+  const result = first?.response?.result;
+  if (!r.ok || !result) throw new Error(`Turso error: ${first?.error?.message ?? r.status}`);
+  return { rows: result.rows.map(row => row.map(v => (v.type === 'null' ? null : v.type === 'integer' ? Number(v.value) : v.value))), changes: result.affected_row_count };
+};
+
+async function sqlDb(): Promise<Sql | null> {
+  if (tursoConfig()) return turso;
   try {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore only resolvable inside Cloudflare Workers
     const cf = await import('cloudflare:workers');
-    return cf.env?.DB || null;
+    const db = cf.env?.DB;
+    if (!db) return null;
+    return async (sql, ...args) => {
+      const q = db.prepare(sql).bind(...args);
+      if (/^SELECT/i.test(sql)) return { rows: await q.raw(), changes: 0 };
+      return { rows: [], changes: (await q.run()).meta.changes };
+    };
   } catch {
     return null;
   }
 }
+
+/** True when saved data survives a restart. Real payments stay closed without it. */
+export const hasDatabase = () => !!(tursoConfig() || redisConfig());
 
 function redisConfig() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
@@ -47,16 +86,20 @@ async function redis(cmd: (string | number)[]) {
 const CAS_SCRIPT = "if tonumber(redis.call('GET', KEYS[2]) or '0') ~= tonumber(ARGV[2]) then return 0 end redis.call('SET', KEYS[1], ARGV[1]) redis.call('INCR', KEYS[2]) return 1";
 
 async function read(): Promise<Snapshot> {
-  const db = await cloudflareDb();
-  if (db) {
-    type Row = { data: string; revision: number };
-    let row = await db.prepare('SELECT data, revision FROM workspace WHERE id = ?').bind(KEY).first<Row>();
-    if (!row) {
-      await db.prepare('INSERT OR IGNORE INTO workspace (id, data, revision) VALUES (?, ?, 0)').bind(KEY, JSON.stringify(await makeSeed())).run();
-      row = await db.prepare('SELECT data, revision FROM workspace WHERE id = ?').bind(KEY).first<Row>();
-    }
-    if (!row) throw new Error('Store could not be loaded');
-    return { data: JSON.parse(row.data) as Store, revision: row.revision };
+  const sql = await sqlDb();
+  if (sql) {
+    const load = async (): Promise<Snapshot | null> => {
+      const [row] = (await sql('SELECT data, revision FROM workspace WHERE id = ?', KEY)).rows;
+      return row ? { data: JSON.parse(String(row[0])) as Store, revision: Number(row[1]) } : null;
+    };
+    // On a new database the table does not exist yet, so the first read fails.
+    const saved = await load().catch(e => { if (/no such table/i.test(String(e))) return null; throw e; });
+    if (saved) return saved;
+    await sql('CREATE TABLE IF NOT EXISTS workspace (id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)');
+    await sql('INSERT OR IGNORE INTO workspace (id, data, revision) VALUES (?, ?, 0)', KEY, JSON.stringify(await makeSeed()));
+    const seeded = await load();
+    if (!seeded) throw new Error('Store could not be loaded');
+    return seeded;
   }
   if (redisConfig()) {
     const [data, rev] = (await redis(['MGET', KEY, `${KEY}:rev`])) as [string | null, string | null];
@@ -78,11 +121,8 @@ async function read(): Promise<Snapshot> {
 }
 
 async function write(data: Store, revision: number): Promise<boolean> {
-  const db = await cloudflareDb();
-  if (db) {
-    const r = await db.prepare('UPDATE workspace SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?').bind(JSON.stringify(data), KEY, revision).run();
-    return r.meta.changes === 1;
-  }
+  const sql = await sqlDb();
+  if (sql) return (await sql('UPDATE workspace SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?', JSON.stringify(data), KEY, revision)).changes === 1;
   if (redisConfig()) {
     return (await redis(['EVAL', CAS_SCRIPT, 2, KEY, `${KEY}:rev`, JSON.stringify(data), revision])) === 1;
   }

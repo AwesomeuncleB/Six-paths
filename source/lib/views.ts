@@ -1,13 +1,20 @@
 import { publicUser } from './auth';
+import { unseal } from './private';
 import type { Listing, Store, User } from './types';
 
 /** What each role is allowed to see. Nothing outside these shapes leaves the server. */
-export function dashboardView(s: Store, u: User) {
+async function readable(u: User) {
+  const p = publicUser(u);
+  if (p.verification?.id?.details) p.verification.id.details = await unseal(p.verification.id.details);
+  return p;
+}
+
+export async function dashboardView(s: Store, u: User) {
   const byId = new Map(s.listings.map(l => [l.id, l]));
   const listingsFor = (ids: string[]) => [...new Set(ids)].map(id => byId.get(id)).filter(Boolean) as Listing[];
   const notices = s.notices.filter(n => n.userId === u.id).slice(0, 40);
   const payments = s.payments.filter(p => p.userId === u.id);
-  const base = { user: publicUser(u), notices, payments, settings: s.settings };
+  const base = { user: await readable(u), notices, payments, settings: s.settings };
   const people = (ids: (string | null)[]) => s.users.filter(x => ids.includes(x.id)).map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' }));
 
   if (u.role === 'tenant') {
@@ -38,7 +45,8 @@ export function dashboardView(s: Store, u: User) {
     ...base,
     role: 'admin' as const,
     listings: s.listings,
-    users: s.users.map(publicUser),
+    users: await Promise.all(s.users.map(readable)),
+    activity: (s.activity ?? []).slice(0, 100),
     allPayments: s.payments,
     leases: s.leases,
     bookings: s.bookings,
@@ -49,7 +57,7 @@ export function dashboardView(s: Store, u: User) {
   };
 }
 
-export type DashboardView = ReturnType<typeof dashboardView>;
+export type DashboardView = Awaited<ReturnType<typeof dashboardView>>;
 export type TenantView = Extract<DashboardView, { role: 'tenant' }>;
 export type AgentView = Extract<DashboardView, { role: 'agent' }>;
 export type RepairerView = Extract<DashboardView, { role: 'repairer' }>;

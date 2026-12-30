@@ -1,17 +1,103 @@
 import { z } from 'zod';
-import { setSession, verifyPassword } from '@/lib/auth';
-import { getStore } from '@/lib/store';
+import { demoOpen, hashPassword, isDemo, setSession, verifyPassword } from '@/lib/auth';
+import { recordActivity } from '@/lib/actions';
+import { count, isOver, visitorOf } from '@/lib/limit';
+import { hashCode, messenger, newCode } from '@/lib/messenger';
+import { AppError, getStore, updateStore } from '@/lib/store';
+import type { User } from '@/lib/types';
 
-const schema = z.object({ email: z.string().trim().toLowerCase().email().max(200), password: z.string().min(1).max(200) });
+const schema = z.object({ email: z.string().trim().toLowerCase().email().max(200), password: z.string().min(1).max(200), code: z.string().trim().max(10).optional() });
+const MAX_FAILS = 5;
+const LOCK_MINUTES = 15;
+const WRONG = 'That email and password do not match.';
+
+/** The first admin comes from ADMIN_EMAIL and ADMIN_PASSWORD, because the demo admin closes before launch. It is created once, at its first sign-in. */
+async function firstAdmin(email: string, password: string) {
+  const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12 || email !== ADMIN_EMAIL.trim().toLowerCase() || password !== ADMIN_PASSWORD) return;
+  const { hash, salt } = await hashPassword(password);
+  await updateStore(s => {
+    if (s.users.some(u => u.email.toLowerCase() === email)) return;
+    s.users.push({ id: 'u-' + crypto.randomUUID().slice(0, 10), name: 'Six Paths Admin', email, phone: '', role: 'admin', status: 'Active', passwordHash: hash, salt, wallet: 0, createdAt: new Date().toISOString() });
+  });
+}
+
+/**
+ * Admins also need a code from their email. Returns what to tell them, or null when the code is right.
+ * Wrong codes count for an hour, also across new codes.
+ */
+async function adminCode(user: User, code: string | undefined): Promise<{ needCode: true } | { error: string } | null> {
+  const now = new Date().toISOString();
+  if (!code) {
+    const sec = user.security;
+    // One email a minute at most. The last code still works.
+    if (sec?.loginExpires && new Date(sec.loginExpires).getTime() - Date.now() > 9 * 60_000) return { needCode: true };
+    const fresh = newCode();
+    const loginHash = await hashCode(user.id, fresh);
+    await updateStore(s => {
+      const u = s.users.find(x => x.id === user.id)!;
+      u.security = { ...u.security, loginHash, loginExpires: new Date(Date.now() + 10 * 60_000).toISOString() };
+    });
+    const sent = await messenger.send({ channel: 'email', to: user.email, subject: 'Your Six Paths admin code', text: `Your sign-in code is ${fresh}. It expires in 10 minutes.\n\nIf you did not sign in, somebody knows your password. Reset it now.` });
+    if (sent.ok) return { needCode: true };
+    await updateStore(s => { const u = s.users.find(x => x.id === user.id)!; u.security = { ...u.security, loginHash: undefined, loginExpires: undefined }; });
+    return { error: sent.error };
+  }
+  const typed = await hashCode(user.id, code);
+  return updateStore(s => {
+    const sec = (s.users.find(x => x.id === user.id)!.security ??= {});
+    if (!sec.loginTriesUntil || sec.loginTriesUntil < now) { sec.loginTries = 0; sec.loginTriesUntil = new Date(Date.now() + 3600_000).toISOString(); }
+    if (sec.loginTries! >= MAX_FAILS) return { error: 'Too many wrong codes. Try again in an hour.' };
+    if (!sec.loginHash || !sec.loginExpires || sec.loginExpires < now) return { error: 'That code has expired. Go back and sign in again.' };
+    if (typed !== sec.loginHash) { sec.loginTries!++; return { error: 'That code is not right.' }; }
+    Object.assign(sec, { loginHash: undefined, loginExpires: undefined, loginTries: 0 });
+    return null;
+  });
+}
 
 export async function POST(request: Request) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return Response.json({ error: 'Request not allowed' }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: 'Enter your email and password.' }, { status: 400 });
-  const store = await getStore();
-  const user = store.users.find(u => u.email.toLowerCase() === parsed.data.email);
-  if (!user || !(await verifyPassword(parsed.data.password, user))) return Response.json({ error: 'That email and password do not match.' }, { status: 401 });
-  if (user.status === 'Suspended') return Response.json({ error: 'This account is suspended. Contact Six Paths support.' }, { status: 403 });
-  await setSession(user.id);
-  return Response.json({ ok: true, role: user.role });
+  const { email, password, code } = parsed.data;
+  const wrong = () => Response.json({ error: WRONG }, { status: 401 });
+  if (isDemo(email) && !demoOpen(email)) return wrong();
+  try {
+    const visitor = await visitorOf(request);
+    // Stops one visitor from trying a common password on many accounts.
+    if (visitor && isOver(await getStore(), `signin:${visitor}`, 30, 15)) return Response.json({ error: 'Too many wrong passwords. Try again in 15 minutes.' }, { status: 429 });
+    const find = async () => (await getStore()).users.find(u => u.email.toLowerCase() === email);
+    let user = await find();
+    if (!user) { await firstAdmin(email, password); user = await find(); }
+    // Do the same work for an unknown email, so the reply time does not show which emails have accounts.
+    if (!user) { await hashPassword(password, 'no-account'); if (visitor) await updateStore(s => count(s, `signin:${visitor}`)); return wrong(); }
+    const locked = user.security?.lockedUntil;
+    if (locked && locked > new Date().toISOString()) {
+      const minutes = Math.ceil((new Date(locked).getTime() - Date.now()) / 60_000);
+      return Response.json({ error: `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or reset your password.` }, { status: 429 });
+    }
+    if (!(await verifyPassword(password, user))) {
+      // One shared demo password: a wrong try must not lock the demo for everybody.
+      await updateStore(s => {
+        if (visitor) count(s, `signin:${visitor}`);
+        if (isDemo(email)) return;
+        const u = s.users.find(x => x.id === user.id)!;
+        const fails = (u.security?.fails ?? 0) + 1;
+        u.security = { ...u.security, fails: fails >= MAX_FAILS ? 0 : fails, lockedUntil: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : undefined };
+      });
+      return wrong();
+    }
+    if (user.status === 'Suspended') return Response.json({ error: 'This account is suspended. Contact Six Paths support.' }, { status: 403 });
+    if (user.role === 'admin' && !isDemo(email) && !messenger.simulated('email')) {
+      const step = await adminCode(user, code);
+      if (step) return Response.json(step, { status: 'error' in step ? 401 : 200 });
+    }
+    if (user.security?.fails) await updateStore(s => { const u = s.users.find(x => x.id === user.id)!; u.security = { ...u.security, fails: 0 }; });
+    if (user.role === 'admin') await updateStore(s => recordActivity(s, user, 'Signed in.'));
+    await setSession(user.id);
+    return Response.json({ ok: true, role: user.role });
+  } catch (e) {
+    console.error('Sign-in failed', e);
+    return Response.json({ error: e instanceof AppError ? e.message : 'We could not sign you in. Please try again.' }, { status: 500 });
+  }
 }

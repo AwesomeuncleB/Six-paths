@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { categories, cities } from '@/lib/catalog';
 import { company, contactRows } from '@/lib/company';
-import { gateway } from '@/lib/gateway';
+import { payMode } from '@/lib/gateway';
 import { getStore } from '@/lib/store';
 import { browsePath, hasCityPage } from '@/lib/urls';
 import { publicListings } from '@/lib/views';
@@ -65,7 +65,7 @@ export async function SiteFooter() {
       <div className="border-t border-ink-border">
         <div className="page-width flex flex-wrap gap-x-6 gap-y-1 py-4 text-sm">
           <p>© {new Date().getFullYear()} {company.legalName}.</p>
-          {gateway.name === 'simulated' && <p>Payments run in test mode.</p>}
+          {payMode() !== 'live' && <p>Payments run in test mode.</p>}
         </div>
       </div>
     </footer>

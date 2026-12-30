@@ -1,23 +1,27 @@
 /**
- * Email and SMS boundary for one-time verification codes. Every code goes through `messenger.send`.
- * Today this is a simulation: nothing is sent, and the code is shown on screen so the flow can be tested.
- * To go live, implement the same interface with an email service (Resend, SendGrid) and an SMS
- * provider (Termii, Africa's Talking, Twilio), set `simulated: false`, and export it here instead.
+ * Email and SMS boundary for one-time codes. Every code goes through `send`.
+ * Email goes out through Resend when RESEND_API_KEY and EMAIL_FROM are set. Until then, and for SMS,
+ * nothing is sent. To send SMS, add a provider (Termii, Africa's Talking) in the same way.
  */
-export interface Messenger {
-  /** When true the caller may show the code to the user, because nothing was really sent. */
-  simulated: boolean;
-  send(input: { channel: 'email' | 'sms'; to: string; text: string }): Promise<{ ok: true } | { ok: false; error: string }>;
-}
+type Channel = 'email' | 'sms';
+const email = () => (process.env.RESEND_API_KEY && process.env.EMAIL_FROM ? { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM } : null);
 
-const simulated: Messenger = {
-  simulated: true,
-  async send() {
-    return { ok: true };
+export const messenger = {
+  /** When true nothing is really sent, so account verification shows the code on screen. A password reset code must never be shown. */
+  simulated: (channel: Channel) => channel === 'sms' || !email(),
+  async send({ channel, to, subject, text }: { channel: Channel; to: string; subject: string; text: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+    const cfg = email();
+    if (channel === 'sms' || !cfg) return { ok: true };
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: cfg.from, to: [to], subject, text }),
+    }).catch(() => null);
+    if (r?.ok) return { ok: true };
+    console.error('Email was not sent', r?.status);
+    return { ok: false, error: 'We could not send the email. Please try again.' };
   },
 };
-
-export const messenger: Messenger = simulated;
 
 export function newCode() {
   const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;

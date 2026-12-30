@@ -2,26 +2,63 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { Building2, Eye, EyeOff, Hammer, KeyRound, LoaderCircle, ShieldCheck, UserRound } from 'lucide-react';
+import { Building2, CircleAlert, Eye, EyeOff, Hammer, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { MIN_PASSWORD, normalizePhone, safeNext } from '@/lib/account';
 import { postJson } from '@/lib/client';
 
-const input = 'mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-gold focus:ring-2 focus:ring-gold/30';
-const label = 'block text-sm font-medium';
+const input = 'focus-ring mt-1 h-11 w-full rounded-input border border-line-input bg-surface px-3 text-base font-normal';
+const label = 'block text-sm font-semibold';
+const link = 'focus-ring rounded-input text-gold-dark underline underline-offset-4 hover:text-text';
 
-function safeNext(v: string | null) {
-  return v && v.startsWith('/') && !v.startsWith('//') ? v : '/dashboard';
+/** The frame that sign in, create account and reset password share. */
+function AuthPage({ title, text, children, foot }: { title: string; text: string; children: React.ReactNode; foot?: React.ReactNode }) {
+  return (
+    <>
+      <h1 className="text-3xl font-semibold">{title}</h1>
+      <p className="mt-2 text-text-muted">{text}</p>
+      {children}
+      {foot && <p className="mt-6 text-center text-sm text-text-muted">{foot}</p>}
+    </>
+  );
 }
 
-function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+function FormError({ children }: { children: string }) {
+  return <p role="alert" className="flex gap-2 rounded-card border border-error-line bg-error-soft p-3 text-sm text-error"><CircleAlert aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />{children}</p>;
+}
+
+function PasswordField({ name, hint, extra, ...props }: { name: string; hint?: string; extra?: React.ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false);
   return (
-    <div className="relative">
-      <input {...props} type={show ? 'text' : 'password'} className={`${input} pr-11`} />
-      <button type="button" onClick={() => setShow(!show)} className="absolute right-2 top-1/2 mt-[3px] -translate-y-1/2 rounded p-1.5 text-muted-foreground hover:text-foreground" aria-label={show ? 'Hide password' : 'Show password'}>
-        {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </button>
+    <div>
+      <div className="flex items-baseline justify-between gap-4"><label htmlFor="password" className={label}>{name}</label>{extra}</div>
+      <div className="relative mt-1">
+        <input {...props} id="password" name="password" required maxLength={200} type={show ? 'text' : 'password'} aria-describedby={hint ? 'password-hint' : undefined} className={`${input} mt-0 pr-12`} />
+        <button type="button" onClick={() => setShow(!show)} className="focus-ring absolute right-0 top-0 grid size-11 cursor-pointer place-items-center rounded-input text-text-muted hover:text-text" aria-label={show ? 'Hide password' : 'Show password'}>
+          {show ? <EyeOff className="size-5" strokeWidth={1.5} /> : <Eye className="size-5" strokeWidth={1.5} />}
+        </button>
+      </div>
+      {hint && <p id="password-hint" className="mt-1 text-sm text-text-muted">{hint}</p>}
     </div>
   );
+}
+
+function CodeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <label className={label}>6-digit code<input className={`${input} tabular`} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} title="6 digits" required autoFocus value={value} onChange={e => onChange(e.target.value)} /></label>;
+}
+
+/** Sends a form and keeps its error and busy state. On success the page changes, so the button stays busy. */
+function useSubmit() {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  async function send(url: string, body: object, done: (reply: { needCode?: boolean }) => void, key = 'form') {
+    setBusy(key); setError('');
+    try { done(await postJson(url, body)); } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setBusy('');
+    }
+  }
+  return { error, setError, busy, setBusy, send };
 }
 
 export function SignInForm({ demo, demoPassword }: { demo: { email: string; label: string; name: string }[]; demoPassword: string }) {
@@ -29,53 +66,84 @@ export function SignInForm({ demo, demoPassword }: { demo: { email: string; labe
   const next = safeNext(useSearchParams().get('next'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const { error, setError, busy, setBusy, send } = useSubmit();
+  const signIn = (e: string, p: string, key?: string) => send('/api/auth/signin', { email: e, password: p, code: code ?? undefined }, r => {
+    if (r.needCode) { setCode(''); setBusy(''); return; }
+    router.push(next); router.refresh();
+  }, key);
 
-  async function signIn(e: string, p: string, key: string) {
-    setBusy(key); setError('');
-    try {
-      await postJson('/api/auth/signin', { email: e, password: p });
-      router.push(next);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not sign in.');
-      setBusy(null);
-    }
-  }
+  if (code !== null) return (
+    <AuthPage title="Check your email" text={`We sent a 6-digit code to ${email}. It works for 10 minutes.`}>
+      <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); signIn(email, password); }}>
+        <CodeField value={code} onChange={setCode} />
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" className="w-full" loading={!!busy}>Sign in</Button>
+        <Button type="button" variant="link" className="w-full text-sm" onClick={() => { setCode(null); setError(''); }}>Back</Button>
+      </form>
+    </AuthPage>
+  );
 
   return (
-    <>
-      <p className="eyebrow eyebrow-line text-gold-dark">Members</p>
-      <h1 className="font-display mt-3 text-4xl font-medium">Welcome back</h1>
-      <p className="mt-1 text-muted-foreground">Sign in to your Six Paths account.</p>
-      <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); signIn(email, password, 'form'); }}>
-        <label className={label}>Email<input className={input} type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-        <label className={label}>Password<PasswordInput autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
-        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        <button disabled={!!busy} className="btn-gold inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm disabled:opacity-60">{busy === 'form' && <LoaderCircle className="size-4 animate-spin" />}Sign in</button>
+    <AuthPage title="Sign in" text="Use your Six Paths account."
+      foot={<>New to Six Paths? <Link href={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className={link}>Create an account</Link></>}>
+      <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); signIn(email, password); }}>
+        <label className={label}>Email<input className={input} name="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+        <PasswordField name="Password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} extra={<Link href="/forgot-password" className={`text-sm ${link}`}>Forgot password?</Link>} />
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" className="w-full" loading={busy === 'form'} disabled={!!busy}>Sign in</Button>
       </form>
-      <p className="mt-5 text-center text-sm text-muted-foreground">New to Six Paths? <Link href={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className="font-medium text-gold-dark hover:underline">Create an account</Link></p>
-
-      {demo.length > 0 && <section className="mt-10 rounded-2xl border border-dashed border-gold/60 bg-accent/60 p-4">
-        <p className="eyebrow text-gold-dark">Demo accounts</p>
-        <p className="mt-1 text-xs text-muted-foreground">Try each dashboard with sample data. One click signs you in.</p>
+      {demo.length > 0 && <section aria-labelledby="demo" className="mt-8 rounded-card border border-line bg-cream p-4">
+        <h2 id="demo" className="font-semibold">Demo accounts</h2>
+        <p className="mt-1 text-sm text-text-muted">Try each dashboard with sample data. One click signs you in.</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {demo.map(d => (
-            <button key={d.email} disabled={!!busy} onClick={() => signIn(d.email, demoPassword, d.email)} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm hover:border-gold disabled:opacity-60">
-              <span><span className="block font-medium">{d.label}</span><span className="text-xs text-muted-foreground">{d.name}</span></span>
-              {busy === d.email && <LoaderCircle className="size-4 animate-spin" />}
-            </button>
+            <Button key={d.email} type="button" variant="outline" loading={busy === d.email} disabled={!!busy} onClick={() => signIn(d.email, demoPassword, d.email)} className="h-auto justify-start py-2 text-left text-sm">
+              <span><span className="block">{d.label}</span><span className="font-normal text-text-muted">{d.name}</span></span>
+            </Button>
           ))}
         </div>
       </section>}
-    </>
+    </AuthPage>
+  );
+}
+
+/** Email first, then the code and a new password. */
+export function ResetForm({ open, email: known }: { open: boolean; email: string }) {
+  const router = useRouter();
+  const [email, setEmail] = useState(known);
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const { error, busy, setBusy, setError, send } = useSubmit();
+  const foot = known ? <Link href="/dashboard" className={link}>Back to my dashboard</Link> : <Link href="/signin" className={link}>Back to sign in</Link>;
+  if (!open) return <AuthPage title="Reset your password" text="Password reset by email is not open yet. Contact Six Paths and we will help you." foot={foot}><Button asChild variant="outline" className="mt-6"><Link href="/contact">Contact us</Link></Button></AuthPage>;
+  if (!sent) return (
+    <AuthPage title={known ? 'Change your password' : 'Reset your password'} text="We will email you a 6-digit code." foot={foot}>
+      <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); send('/api/auth/forgot', { email }, () => { setSent(true); setBusy(''); }); }}>
+        <label className={label}>Email<input className={input} name="email" type="email" autoComplete="username" required readOnly={!!known} value={email} onChange={e => setEmail(e.target.value)} /></label>
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" className="w-full" loading={!!busy}>Send code</Button>
+      </form>
+    </AuthPage>
+  );
+  return (
+    <AuthPage title="Set a new password" text={`If ${email} has an account, a code is on its way. It works for 10 minutes.`} foot={foot}>
+      <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); send('/api/auth/reset', { email, code, password }, () => { router.push('/dashboard'); router.refresh(); }); }}>
+        <input type="hidden" name="username" autoComplete="username" value={email} readOnly />
+        <CodeField value={code} onChange={setCode} />
+        <PasswordField name="New password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={`At least ${MIN_PASSWORD} characters. Other devices will be signed out.`} value={password} onChange={e => setPassword(e.target.value)} />
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" className="w-full" loading={!!busy}>Save password</Button>
+        <Button type="button" variant="link" className="w-full text-sm" onClick={() => { setSent(false); setError(''); setCode(''); }}>Send a new code</Button>
+      </form>
+    </AuthPage>
   );
 }
 
 const roles = [
-  { id: 'tenant', icon: UserRound, title: 'Client / tenant', detail: 'Rent, book, or buy' },
-  { id: 'agent', icon: Building2, title: 'Agent / realtor', detail: 'List and earn commission' },
+  { id: 'tenant', icon: UserRound, title: 'Client or tenant', detail: 'Rent, book or buy' },
+  { id: 'agent', icon: Building2, title: 'Agent', detail: 'List and earn commission' },
   { id: 'owner', icon: KeyRound, title: 'Property owner', detail: 'List your own property' },
   { id: 'repairer', icon: Hammer, title: 'Repairer', detail: 'Take repair jobs' },
 ] as const;
@@ -88,62 +156,52 @@ export function SignUpForm() {
   const next = safeNext(params.get('next'));
   const initialRole = roles.some(r => r.id === params.get('role')) ? (params.get('role') as 'tenant') : 'tenant';
   const [f, setF] = useState({ role: initialRole as string, name: '', email: '', phone: '', password: '', trade: trades[0] });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { error, setError, busy, send } = useSubmit();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError('');
-    try {
-      await postJson('/api/auth/signup', { ...f, trade: f.role === 'repairer' ? f.trade : undefined });
-      router.push(next);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create your account.');
-      setBusy(false);
-    }
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!normalizePhone(f.phone)) return setError('Enter a phone number such as 0803 123 4567.');
+    send('/api/auth/signup', { ...f, trade: f.role === 'repairer' ? f.trade : undefined }, () => { router.push(next); router.refresh(); });
   }
 
   return (
-    <>
-      <p className="eyebrow eyebrow-line text-gold-dark">Join Six Paths</p>
-      <h1 className="font-display mt-3 text-4xl font-medium">Create your account</h1>
-      <p className="mt-1 text-muted-foreground">It takes less than a minute.</p>
+    <AuthPage title="Create your account" text="It takes less than a minute."
+      foot={<>Already have an account? <Link href={`/signin${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className={link}>Sign in</Link></>}>
       <form className="mt-8 space-y-4" onSubmit={submit}>
         <fieldset>
           <legend className={label}>I am joining as</legend>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {roles.map(r => (
-              <label key={r.id} className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm transition-colors ${f.role === r.id ? 'border-gold bg-accent ring-1 ring-gold' : 'border-border bg-card hover:border-ink/30'}`}>
+              <label key={r.id} className="relative flex cursor-pointer flex-col gap-1 rounded-card border border-line-input bg-surface p-3 text-sm transition-colors hover:border-text has-checked:border-text has-checked:bg-cream-2 has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark">
                 <input type="radio" name="role" className="sr-only" checked={f.role === r.id} onChange={() => setF({ ...f, role: r.id })} />
-                <r.icon className="size-5 text-gold-dark" />
-                <span className="font-medium">{r.title}</span>
-                <span className="text-xs text-muted-foreground">{r.detail}</span>
+                <r.icon aria-hidden className="size-5 text-gold-dark" strokeWidth={1.5} />
+                <span className="font-semibold">{r.title}</span>
+                <span className="text-text-muted">{r.detail}</span>
               </label>
             ))}
           </div>
         </fieldset>
-        <label className={label}>Full name<input className={input} required minLength={2} autoComplete="name" value={f.name} onChange={set('name')} /></label>
+        <label className={label}>Full name<input className={input} name="name" required minLength={2} maxLength={100} autoComplete="name" value={f.name} onChange={set('name')} /></label>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className={label}>Email<input className={input} type="email" required autoComplete="email" value={f.email} onChange={set('email')} /></label>
-          <label className={label}>Phone<input className={input} type="tel" required minLength={7} autoComplete="tel" value={f.phone} onChange={set('phone')} /></label>
+          <label className={label}>Email<input className={input} name="email" type="email" required autoComplete="email" value={f.email} onChange={set('email')} /></label>
+          <label className={label}>Phone<input className={input} name="phone" type="tel" required autoComplete="tel" placeholder="0803 123 4567" value={f.phone} onChange={set('phone')} /></label>
         </div>
         {f.role === 'repairer' && (
           <label className={label}>Trade
-            <select className={input} value={f.trade} onChange={set('trade')}>{trades.map(t => <option key={t}>{t}</option>)}</select>
+            <select className={input} name="trade" value={f.trade} onChange={set('trade')}>{trades.map(t => <option key={t}>{t}</option>)}</select>
           </label>
         )}
-        <label className={label}>Password<PasswordInput required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /><span className="mt-1 block text-xs font-normal text-muted-foreground">At least 8 characters.</span></label>
-        <p className="flex gap-2 rounded-lg bg-muted p-3 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0" />{{
+        <PasswordField name="Password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={`At least ${MIN_PASSWORD} characters.`} value={f.password} onChange={set('password')} />
+        <p className="flex gap-2 rounded-card bg-cream-2 p-3 text-sm"><ShieldCheck aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />{{
           tenant: 'Before you rent or buy, we will verify your email, phone and a government ID.',
           agent: 'Before your listings go live, we will verify your email, phone, ID, address, agency details and written authority to market each property.',
           owner: 'Before your listings go live, we will verify your email, phone, ID, address and proof of ownership.',
           repairer: 'Repairer accounts are reviewed by Six Paths. We will verify your email, phone, ID and address before you take jobs.',
         }[f.role as 'tenant']}</p>
-        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        <button disabled={busy} className="btn-gold inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm disabled:opacity-60">{busy && <LoaderCircle className="size-4 animate-spin" />}Create account</button>
+        {error && <FormError>{error}</FormError>}
+        <Button type="submit" className="w-full" loading={!!busy}>Create account</Button>
       </form>
-      <p className="mt-5 text-center text-sm text-muted-foreground">Already have an account? <Link href="/signin" className="font-medium text-gold-dark hover:underline">Sign in</Link></p>
-    </>
+    </AuthPage>
   );
 }

@@ -8,7 +8,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   const user = session ? { name: session.user.name, role: session.user.role } : null;
   return (
     <>
-      <Suspense fallback={<div className="h-(--header-height) bg-ink" />}><SiteHeader user={user} /></Suspense>
+      <Suspense fallback={<div className="h-(--header-height) border-b border-line bg-surface" />}><SiteHeader user={user} /></Suspense>
       <main id="main">{children}</main>
       <SiteFooter />
     </>

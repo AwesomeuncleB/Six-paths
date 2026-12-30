@@ -139,7 +139,7 @@ function CommissionBar({ earned, due, pending }: { earned: number; due: number; 
 
 export function ListingForm({ open, onClose, agents }: { open: boolean; onClose: () => void; agents?: { id: string; name: string }[] }) {
   const { run, busy } = useAction();
-  const blank = { category: 'house-rent' as Category, title: '', address: '', area: '', city: 'Kaduna', price: 0, beds: 0, baths: 0, size: 0, description: '', amenities: '', extraFee: 0, deposit: 0, maxGuests: 0, detail: '', agentId: '' };
+  const blank = { category: 'house-rent' as Category, title: '', address: '', area: '', city: 'Kaduna', price: 0, beds: 0, baths: 0, size: 0, description: '', amenities: '', extraFee: 0, deposit: 0, maxGuests: 0, rooms: 0, detail: '', agentId: '' };
   const [f, setF] = useState(blank);
   const set = (k: keyof typeof f, num = false) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: num ? Number(e.target.value) : e.target.value });
   const flow = categoryOf(f.category).flow;
@@ -148,7 +148,7 @@ export function ListingForm({ open, onClose, agents }: { open: boolean; onClose:
     <Modal open={open} onClose={onClose} title="New listing" description={agents ? 'Publish a listing directly or under an agent.' : 'Six Paths reviews new listings before they go live.'}>
       <form className="grid grid-cols-2 gap-3" onSubmit={async e => {
         e.preventDefault();
-        const ok = await run({ type: 'createListing', listing: { ...f, city: f.city as 'Kaduna', amenities: f.amenities.split(',').map(x => x.trim()).filter(Boolean), agentId: f.agentId || null } });
+        const ok = await run({ type: 'createListing', listing: { ...f, rooms: flow === 'hotel' ? f.rooms : undefined, city: f.city as 'Kaduna', amenities: f.amenities.split(',').map(x => x.trim()).filter(Boolean), agentId: f.agentId || null } });
         if (ok) { setF(blank); onClose(); }
       }}>
         <label className={`${labelClass} col-span-2`}>Type<select className={fieldClass} value={f.category} onChange={set('category')}>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
@@ -167,6 +167,7 @@ export function ListingForm({ open, onClose, agents }: { open: boolean; onClose:
           <label className={labelClass}>Caution deposit (₦)<input type="number" min={0} className={fieldClass} value={f.deposit || ''} onChange={set('deposit', true)} /></label>
         </>}
         {(flow === 'shortlet' || flow === 'hotel') && <label className={labelClass}>Max guests<input type="number" min={1} className={fieldClass} value={f.maxGuests || ''} onChange={set('maxGuests', true)} /></label>}
+        {flow === 'hotel' && <label className={labelClass}>Rooms of this type<input required type="number" min={1} max={500} className={fieldClass} value={f.rooms || ''} onChange={set('rooms', true)} /></label>}
         {(f.category === 'land' || flow === 'hotel') && <label className={labelClass}>{f.category === 'land' ? 'Title document' : 'Room type'}<input className={fieldClass} value={f.detail} onChange={set('detail')} placeholder={f.category === 'land' ? 'e.g. C of O' : 'e.g. Deluxe king'} /></label>}
         <label className={`${labelClass} col-span-2`}>Features (comma separated)<input className={fieldClass} value={f.amenities} onChange={set('amenities')} placeholder="Borehole, Prepaid meter, Parking" /></label>
         <label className={`${labelClass} col-span-2`}>Description<textarea rows={3} className={`${fieldClass} h-auto py-2`} value={f.description} onChange={set('description')} /></label>

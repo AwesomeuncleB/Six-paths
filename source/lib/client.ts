@@ -20,6 +20,8 @@ export function useAction() {
     setBusy(true);
     try {
       const result = await postJson<ActionResult>('/api/action', action);
+      // The browser is about to leave for Monnify's page, and nothing has changed yet.
+      if (result.checkoutUrl) return result;
       if (!opts.quiet) toast.success(result.message);
       router.refresh();
       return result;

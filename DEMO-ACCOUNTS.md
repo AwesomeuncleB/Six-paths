@@ -16,4 +16,5 @@ Every demo account uses the same password: `Demo@1234`
 All demo accounts except Fatima are already verified. Create a new account to try verification from the start.
 
 The sign-in page also has one-click buttons for these accounts.
-Before going live, set `HIDE_DEMO_ACCOUNTS=1` to hide those buttons, and delete or suspend the demo accounts.
+On a hosted site, the demo admin is closed unless you set `DEMO_ADMIN=on`. Leave it closed when real people use the site.
+Before going live, set `HIDE_DEMO_ACCOUNTS=1`. This removes the buttons and closes the demo accounts. They also close when `MONNIFY_ENV=live`.

@@ -1,15 +1,19 @@
 import { z } from 'zod';
 import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePlans, stayQuote } from './catalog';
-import { gateway, newReference } from './gateway';
+import { newReference, payMode } from './gateway';
 import { canPayMonth, listerShare, planNow } from './plans';
 import { hashCode, messenger, newCode } from './messenger';
+import { limit } from './limit';
+import { mask } from './lifecycle';
+import { seal, unseal } from './private';
 import { AppError } from './store';
 import { checkDefs, isVerified, requiredChecks, verificationProgress, verifyReason } from './verification';
 import type { CheckId, Listing, PaymentKind, PaymentMethod, Purchase, Store, User } from './types';
 
 const id = z.string().trim().min(1).max(100);
 const method = z.enum(['card', 'transfer', 'ussd', 'wallet']);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}/);
+/** A calendar day with no time, such as 2027-05-01. A time here could hide a night from the price. */
+const date = z.iso.date();
 const text = (max = 200) => z.string().trim().min(1).max(max);
 
 const listingInput = z.object({
@@ -18,6 +22,7 @@ const listingInput = z.object({
   price: z.number().positive().max(1e12), beds: z.number().int().min(0).max(50), baths: z.number().int().min(0).max(50),
   size: z.number().min(0).max(1e7), description: z.string().trim().max(3000), amenities: z.array(text(60)).max(20),
   extraFee: z.number().min(0).max(1e10), deposit: z.number().min(0).max(1e10), maxGuests: z.number().int().min(0).max(50), detail: z.string().max(100),
+  rooms: z.number().int().min(1).max(500).optional(),
   agentId: z.string().max(100).nullable().optional(),
 });
 
@@ -51,8 +56,8 @@ export const actionSchema = z.discriminatedUnion('type', [
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
-/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. */
-export type ActionResult = { message: string; reference?: string; failed?: boolean };
+/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `checkoutUrl` is Monnify's page, where the payer goes next. */
+export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string };
 
 function fail(m: string): never {
   throw new AppError(m);
@@ -80,19 +85,34 @@ function setCheck(u: User, check: CheckId, patch: Partial<NonNullable<User['veri
 
 function notify(s: Store, userId: string, text: string) {
   s.notices.unshift({ id: uid(), userId, text, date: nowIso(), read: false });
-  if (s.notices.length > 300) s.notices.length = 300;
+  // Keep 100 for each person, so many messages to one do not remove another's.
+  const extra = new Set(s.notices.filter(n => n.userId === userId).slice(100).map(n => n.id));
+  if (extra.size) s.notices = s.notices.filter(n => !extra.has(n.id));
 }
 const admins = (s: Store) => s.users.filter(u => u.role === 'admin');
 const notifyAdmins = (s: Store, text: string) => admins(s).forEach(a => notify(s, a.id, text));
 
-async function charge(s: Store, user: User, amount: number, m: PaymentMethod, kind: PaymentKind, label: string, listingId: string | null) {
+/** How a card, transfer or USSD payment runs. Without it, the payment is a test payment. */
+export type Pay = { quote: true } | { quote?: false; reference: string; amount: number; method: PaymentMethod };
+/** Thrown by a quote run at the point of payment: every check has passed and nothing has changed yet. */
+export class Quote extends Error {
+  constructor(public amount: number, public label: string, public listingId: string | null) { super('Quote'); }
+}
+
+async function charge(pay: Pay | undefined, s: Store, user: User, amount: number, m: PaymentMethod, kind: PaymentKind, label: string, listingId: string | null) {
+  let reference = newReference();
   if (m === 'wallet') {
     if (user.wallet < amount) fail(`Your wallet balance (${money(user.wallet)}) is not enough. Top up or choose another method.`);
     user.wallet -= amount;
+  } else if (pay?.quote) {
+    throw new Quote(amount, label, listingId);
+  } else if (pay) {
+    if (Math.abs(pay.amount - amount) > 0.01) fail('The price changed after you paid.');
+    reference = pay.reference;
+    m = pay.method;
+  } else if (payMode() !== 'test') {
+    fail('Card, transfer and USSD payments are not open yet.');
   }
-  const r = await gateway.charge({ amount, method: m, email: user.email, description: label });
-  if (!r.ok) fail(r.error);
-  const reference = (r as { reference: string }).reference;
   s.payments.unshift({ id: uid(), reference, userId: user.id, listingId, kind, label, amount: Math.round(amount), method: m, status: 'Successful', date: nowIso() });
   return reference;
 }
@@ -122,7 +142,23 @@ function need(user: User | null, ...roles: User['role'][]): User {
   return user!;
 }
 
-export async function runAction(s: Store, userId: string | null, a: Action): Promise<ActionResult> {
+/** Runs one action, and keeps a record of everything an admin changes. */
+export async function runAction(s: Store, userId: string | null, a: Action, pay?: Pay): Promise<ActionResult> {
+  const result = await perform(s, userId, a, pay);
+  const user = s.users.find(u => u.id === userId);
+  if (user?.role !== 'admin' || result.failed || a.type === 'readNotices') return result;
+  const about = 'id' in a ? s.listings.find(l => l.id === a.id)?.title ?? s.leads.find(l => l.id === a.id)?.name : a.type === 'createListing' ? s.listings[0].title : undefined;
+  const more = a.type === 'payCommission' || a.type === 'payRepair' ? `${s.payments[0].label}, ${money(s.payments[0].amount)}.`
+    : a.type === 'settings' ? `Commission ${a.commissionTotal}%, agent ${a.agentShare}%, repairs ${a.repairFee}%, monthly ${money(s.settings.subscriptionFee ?? 0)}.` : '';
+  recordActivity(s, user, `${about ? `${about}: ` : ''}${result.message} ${more}`.trim());
+  return result;
+}
+
+export function recordActivity(s: Store, user: User, text: string) {
+  s.activity = [{ id: uid(), userId: user.id, name: user.name, text, date: nowIso() }, ...(s.activity ?? [])].slice(0, 1000);
+}
+
+async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): Promise<ActionResult> {
   const user = s.users.find(u => u.id === userId) ?? null;
 
   switch (a.type) {
@@ -144,12 +180,22 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       if (c?.status === 'Verified') fail('Already verified.');
       // One code a minute at most.
       if (c?.codeExpires && new Date(c.codeExpires).getTime() - Date.now() > 9 * 60_000) fail('A code was just sent. Wait a minute before asking for another.');
+      limit(s, `code:${u.id}:${a.check}`, 5);
+      const channel = a.check === 'email' ? 'email' : 'sms';
+      if (messenger.simulated(channel) && process.env.MONNIFY_ENV === 'live') {
+        // Real money and no way to send codes: showing the code would prove nothing, so a person checks instead.
+        if (c?.status === 'Submitted') fail('We are already checking this.');
+        const to = a.check === 'email' ? u.email : u.phone;
+        setCheck(u, a.check, { status: 'Submitted', details: to });
+        notifyAdmins(s, `Contact ${u.name} on ${to} to confirm it, then approve it under Verification.`);
+        return { message: `We will contact you on ${to} to confirm it.` };
+      }
       const code = newCode();
-      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, text: `Your Six Paths code is ${code}. It expires in 10 minutes.` });
+      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, subject: 'Your Six Paths code', text: `Your Six Paths code is ${code}. It expires in 10 minutes.` });
       if (!sent.ok) fail(sent.error);
       setCheck(u, a.check, { status: 'Code sent', attempts: 0, codeHash: await hashCode(u.id, code), codeExpires: new Date(Date.now() + 10 * 60_000).toISOString() });
       const where = a.check === 'email' ? u.email : u.phone;
-      return { message: messenger.simulated ? `Test mode: no ${a.check === 'email' ? 'email' : 'SMS'} was sent. Your code is ${code}.` : `Code sent to ${where}.` };
+      return { message: messenger.simulated(a.check === 'email' ? 'email' : 'sms') ? `Test mode: no ${a.check === 'email' ? 'email' : 'SMS'} was sent. Your code is ${code}.` : `Code sent to ${where}.` };
     }
     case 'confirmCode': {
       const u = needSelf(user);
@@ -174,7 +220,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const u = needSelf(user);
       if (!requiredChecks(u).includes(a.check)) fail('This check is not needed for your account.');
       if (u.verification?.[a.check]?.status === 'Verified') fail('Already verified.');
-      setCheck(u, a.check, { status: 'Submitted', details: a.details, file: a.file, note: undefined });
+      setCheck(u, a.check, { status: 'Submitted', details: a.check === 'id' ? await seal(a.details) : a.details, file: a.file, note: undefined });
       notifyAdmins(s, `${u.name} sent "${checkDefs[a.check].label}" for review.`);
       return { message: 'Sent for review. We usually check documents within one working day.' };
     }
@@ -184,7 +230,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const c = target.verification?.[a.check];
       if (!c || c.status !== 'Submitted') fail('Nothing is waiting for review here.');
       if (!a.approve && !a.note) fail('Give a reason so they know what to fix.');
-      setCheck(target, a.check, { status: a.approve ? 'Verified' : 'Rejected', note: a.approve ? undefined : a.note });
+      setCheck(target, a.check, { status: a.approve ? 'Verified' : 'Rejected', note: a.approve ? undefined : a.note, ...(a.check === 'id' && c.details ? { details: mask(await unseal(c.details)) } : {}) });
       const label = checkDefs[a.check].label;
       notify(s, target.id, a.approve ? `${label}: approved.` : `${label}: not approved. ${a.note}`);
       if (a.approve && isVerified(target)) notify(s, target.id, 'Your account is fully verified.');
@@ -193,7 +239,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
     }
     case 'topUp': {
       const u = need(user);
-      const reference = await charge(s, u, a.amount, a.method, 'wallet-topup', 'Wallet top-up', null);
+      const reference = await charge(pay, s, u, a.amount, a.method, 'wallet-topup', 'Wallet top-up', null);
       u.wallet += a.amount;
       return { message: `${money(a.amount)} added to your wallet.`, reference };
     }
@@ -204,7 +250,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       if (l.status !== 'Available') fail('This space is no longer available.');
       const q = rentQuote(l, a.plan);
       const plan = rentPlans.find(p => p.id === a.plan)!;
-      const reference = await charge(s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
+      const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
       const start = nowIso();
       s.leases.unshift({ id: uid(), listingId: l.id, tenantId: u.id, start, end: addMonths(start, 12), annualRent: l.price, plan: a.plan, status: 'Active' });
       for (let i = 1; i < plan.parts; i++) {
@@ -220,9 +266,12 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const u = need(user, 'tenant');
       const lease = s.leases.find(x => x.id === a.leaseId && x.tenantId === u.id && x.status === 'Active') ?? fail('This lease has ended. Rent the space again if it is still available.');
       const l = getListing(s, lease.listingId);
+      if (new Date(lease.end).getTime() > new Date(addMonths(nowIso(), 12)).getTime()) fail('You have already renewed this lease. You can renew again in its last 12 months.');
+      const owed = s.bills.find(b => b.userId === u.id && b.listingId === l.id && b.status === 'Due' && (b.label.startsWith('Rent') || b.dueDate < nowIso()));
+      if (owed) fail(`Pay "${owed.label}" (${money(owed.amount)}) before you renew.`);
       const q = rentQuote({ ...l, price: lease.annualRent }, a.plan, true);
       const plan = rentPlans.find(p => p.id === a.plan)!;
-      const reference = await charge(s, u, q.dueNow, a.method, 'rent', `Renewal: ${l.title}`, l.id);
+      const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `Renewal: ${l.title}`, l.id);
       const start = lease.end;
       lease.end = addMonths(start, 12);
       lease.plan = a.plan;
@@ -245,8 +294,15 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       if (flow === 'shortlet' && l.maxGuests && a.count > l.maxGuests) fail(`This shortlet hosts up to ${l.maxGuests} guests.`);
       const clash = s.bookings.some(b => b.listingId === l.id && b.status !== 'Cancelled' && flow === 'shortlet' && a.checkIn < b.checkOut.slice(0, 10) && a.checkOut > b.checkIn.slice(0, 10));
       if (clash) fail('Those dates are already booked. Try other dates.');
+      if (flow === 'hotel') {
+        const rooms = l.rooms ?? 1;
+        const taken = Array.from({ length: nights }, (_, i) => new Date(new Date(a.checkIn).getTime() + i * DAY).toISOString().slice(0, 10))
+          .map(day => s.bookings.filter(b => b.listingId === l.id && b.status !== 'Cancelled' && b.checkIn.slice(0, 10) <= day && b.checkOut.slice(0, 10) > day).reduce((t, b) => t + b.rooms, 0));
+        const free = rooms - Math.max(...taken);
+        if (a.count > free) fail(free > 0 ? `Only ${free} room${free === 1 ? ' is' : 's are'} free on those dates.` : 'Those dates are fully booked. Try other dates.');
+      }
       const q = stayQuote(l, nights, a.count, flow === 'hotel' ? a.mode : 'full');
-      const reference = await charge(s, u, q.dueNow, a.method, flow, `${nights} night${nights > 1 ? 's' : ''}, ${l.title}`, l.id);
+      const reference = await charge(pay, s, u, q.dueNow, a.method, flow, `${nights} night${nights > 1 ? 's' : ''}, ${l.title}`, l.id);
       const full = q.dueNow >= q.total;
       s.bookings.unshift({ id: uid(), listingId: l.id, userId: u.id, checkIn: new Date(a.checkIn).toISOString(), checkOut: new Date(a.checkOut).toISOString(), nights, guests: flow === 'shortlet' ? a.count : 0, rooms: flow === 'hotel' ? a.count : 1, total: q.total, paid: q.dueNow, status: full ? 'Confirmed' : 'Reserved', createdAt: nowIso() });
       addCommission(s, l, `${flow === 'hotel' ? 'Hotel' : 'Shortlet'}, ${nights} night${nights > 1 ? 's' : ''}`, l.price * nights * (flow === 'hotel' ? a.count : 1), full ? 'Due' : 'Pending');
@@ -259,7 +315,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const b = s.bookings.find(x => x.id === a.bookingId && x.userId === u.id) ?? fail('Booking not found.');
       if (b.paid >= b.total) fail('This booking is already paid.');
       const l = getListing(s, b.listingId);
-      const reference = await charge(s, u, b.total - b.paid, a.method, 'hotel', `Balance: ${l.title}`, l.id);
+      const reference = await charge(pay, s, u, b.total - b.paid, a.method, 'hotel', `Balance: ${l.title}`, l.id);
       b.paid = b.total;
       b.status = 'Confirmed';
       s.commissions.filter(c => c.listingId === l.id && c.status === 'Pending').slice(0, 1).forEach(c => (c.status = 'Due'));
@@ -272,7 +328,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       if (l.status !== 'Available') fail('This property is no longer available.');
       const q = saleQuote(l, a.plan);
       const plan = salePlans.find(p => p.id === a.plan)!;
-      const reference = await charge(s, u, q.dueNow, a.method, 'sale', `${l.title}: ${q.lines[0].label}`, l.id);
+      const reference = await charge(pay, s, u, q.dueNow, a.method, 'sale', `${l.title}: ${q.lines[0].label}`, l.id);
       const start = nowIso();
       const schedule: Purchase['schedule'] = [{ id: uid(), label: plan.months ? 'Initial deposit' : 'Full payment', due: start, amount: q.dueNow, status: 'Paid' }];
       for (let i = 1; i <= plan.months; i++) {
@@ -291,7 +347,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const item = p.schedule.find(x => x.id === a.itemId) ?? fail('Payment not found.');
       if (item.status === 'Paid') fail('Already paid.');
       const l = getListing(s, p.listingId);
-      const reference = await charge(s, u, item.amount, a.method, 'installment', `${item.label}: ${l.title}`, l.id);
+      const reference = await charge(pay, s, u, item.amount, a.method, 'installment', `${item.label}: ${l.title}`, l.id);
       item.status = 'Paid';
       const next = p.schedule.find(x => x.status === 'Upcoming');
       if (next && !p.schedule.some(x => x.status === 'Due')) next.status = 'Due';
@@ -307,7 +363,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const u = need(user);
       const b = s.bills.find(x => x.id === a.billId && x.userId === u.id) ?? fail('Bill not found.');
       if (b.status === 'Paid') fail('This bill is already paid.');
-      const reference = await charge(s, u, b.amount, a.method, 'bill', b.label, b.listingId);
+      const reference = await charge(pay, s, u, b.amount, a.method, 'bill', b.label, b.listingId);
       b.status = 'Paid';
       return { message: `${b.label} paid.`, reference };
     }
@@ -374,6 +430,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
     case 'createListing': {
       const u = need(user, 'agent', 'admin');
       const input = a.listing;
+      if (input.category === 'hotel' && !input.rooms) fail('Enter how many rooms of this type you have.');
       const l: Listing = {
         ...input, category: input.category as Listing['category'], id: uid(),
         image: '',
@@ -418,7 +475,7 @@ export async function runAction(s: Store, userId: string | null, a: Action): Pro
       const now = nowIso();
       const from = planNow(u, now) === 'monthly' ? u.subscription!.paidUntil : now;
       const paidUntil = addMonths(from, 1);
-      const reference = await charge(s, u, fee, a.method, 'subscription', 'Monthly subscription', null);
+      const reference = await charge(pay, s, u, fee, a.method, 'subscription', 'Monthly subscription', null);
       u.subscription = { paidUntil };
       const day = new Date(paidUntil).toLocaleDateString('en-GB');
       notify(s, u.id, `Your monthly plan is paid until ${day}.`);

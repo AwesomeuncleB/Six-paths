@@ -9,7 +9,7 @@ Website for Six Paths Assets Ltd: browse and pay for houses (rent and sale), sho
   - **Shortlets**: pay per night for chosen dates, plus a cleaning fee and a refundable caution deposit. Overlapping bookings are rejected.
   - **Sales** (houses and land): outright payment, or a 6 or 12-month plan with no interest. The property is reserved from the deposit and marked sold when fully paid.
   - **Hotels**: pay in full, or pay one night to reserve and settle the balance later.
-- **Payment methods**: card, bank transfer, USSD and the Six Paths wallet. The gateway is simulated (`lib/gateway.ts`). To go live, implement the same `PaymentGateway` interface with Paystack or Flutterwave.
+- **Payment methods**: card, bank transfer, USSD and the Six Paths wallet. Card, transfer and USSD go through Monnify when its keys are set. Without keys they are test payments. See Payments below.
 - **Tenant / client dashboard**: account balance, property occupied, rent expiry notice, bills and instalments due, repairs, bookings, purchases and payment history.
 - **Agent dashboard**: properties listed under the agent, commission earned, due and pending, and enquiries. New listings need admin approval. Agents and admins open listings inside their dashboard; the client checkout page is only for clients.
 - **Repairer dashboard**: job offers, then accept and schedule, start, complete, and get paid after the tenant or admin confirms.
@@ -26,7 +26,7 @@ Each account type has its own checklist (`lib/verification.ts`):
 | Agent | Email, phone, ID, address, agency or company details, written authority to market the property | Listings going live |
 | Property owner | Email, phone, ID, address, proof of ownership | Listings going live |
 
-Email and phone use 6-digit codes that expire after 10 minutes, one code a minute at most, cancelled after 5 wrong tries. Sending is simulated (`lib/messenger.ts`) and the code is shown on screen; to go live, implement the `Messenger` interface with an email service and an SMS provider. Documents are reviewed by an admin under Verification. Only the file name is recorded for now: connect file storage (for example Vercel Blob, S3 or Cloudflare R2) to keep the files.
+Email and phone use 6-digit codes that expire after 10 minutes, one code a minute at most, cancelled after 5 wrong tries. Email codes go out through Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Phone codes are still simulated and shown on screen: add an SMS provider in `lib/messenger.ts` before launch. With `MONNIFY_ENV=live` and no provider, no code is shown. An admin contacts the person and approves the number under Verification. Documents are reviewed by an admin under Verification. Only the file name is recorded for now: connect file storage (for example Vercel Blob, S3 or Cloudflare R2) to keep the files.
 
 ## Photos
 
@@ -50,14 +50,40 @@ The repair fee defaults to 0% while that structure is being decided. All three r
 
 Sign-up creates client, agent, property owner or repairer accounts. Repairers need admin approval. Passwords are hashed with PBKDF2, and sessions are signed HTTP-only cookies. Demo logins are listed in `../DEMO-ACCOUNTS.md`.
 
+- Phone numbers are saved in one format: `+2348031234567`.
+- 5 wrong passwords in a row lock sign-in for 15 minutes.
+- **Forgot password** emails a 6-digit code. It works for 10 minutes. A new password signs out every other device. In production this needs Resend. In development, the code is in the server log.
+- Demo accounts close when `HIDE_DEMO_ACCOUNTS=1` or `MONNIFY_ENV=live`.
+- On a hosted site, the demo admin is closed unless `DEMO_ADMIN=on`.
+- Admins with a real account also need a 6-digit code from their email at sign-in, once Resend is connected.
+- Admin sign-ins and changes are listed in Settings, Admin activity.
+- Signing out ends the session on the server.
+- One visitor can send 10 enquiries and create 10 accounts in an hour (`lib/limit.ts`).
+- ID numbers are encrypted while they wait for review. After the decision only the last 4 characters are kept.
+- Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first real admin. The account is created at its first sign-in.
+
+## Payments
+
+1. The site checks the action, then opens a payment on Monnify for the exact amount (`lib/payments.ts`). The payer pays on Monnify's page, so card details never reach this site.
+2. The payer returns to `/payments/[reference]`. Monnify also calls `/api/webhooks/monnify`, even if the payer closed the page.
+3. Both ask Monnify for the real status, then run the action once. If the action is no longer possible, for example when somebody else rented the space, the money goes to the payer's wallet.
+
+To set it up:
+
+1. Copy the sandbox API key, secret key and contract code from the Monnify dashboard into `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE`.
+2. In Monnify, set the transaction completion webhook to `https://<your address>/api/webhooks/monnify`.
+3. Set `NEXT_PUBLIC_SITE_URL` to your address.
+4. For real money, change to the live keys and set `MONNIFY_ENV=live`. Payments stay closed until `AUTH_SECRET` and a database (Turso or Upstash) are set. Live data is kept in its own record, which starts empty. Test accounts, listings and wallet balances do not carry over, even in the same database.
+
 ## Data
 
 All data is kept in one JSON document (`lib/store.ts`) and saved to:
-1. Cloudflare D1 when running on Workers,
-2. Upstash Redis / Vercel KV when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` and `KV_REST_API_TOKEN`) are set, or
-3. a temp file for local development.
+1. Turso when `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set,
+2. Cloudflare D1 when running on Workers,
+3. Upstash Redis / Vercel KV when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` and `KV_REST_API_TOKEN`) are set, or
+4. a temp file for local development.
 
-**On Vercel, connect Upstash Redis.** Serverless functions do not share memory, so without it changes will not persist. Sample data is created on first run (`lib/seed.ts`). To start over locally, delete `sixpaths_store_v5.json` from your temp folder.
+**On a hosted site, connect Turso.** Serverless functions do not share memory, so without it changes will not persist. The Turso table is made on first run. Data does not move from Upstash to Turso by itself. Sample data is created on first run (`lib/seed.ts`). To start over locally, delete `sixpaths_store_v5.json` from your temp folder.
 
 ## Development
 

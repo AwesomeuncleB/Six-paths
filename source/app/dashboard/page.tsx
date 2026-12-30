@@ -13,7 +13,7 @@ export const metadata = { title: 'Dashboard', robots: { index: false, follow: fa
 export default async function DashboardPage() {
   const session = await currentUser();
   if (!session) redirect('/signin?next=/dashboard');
-  const view = dashboardView(session.store, session.user);
+  const view = await dashboardView(session.store, session.user);
   return (
     <Suspense>
       {view.role === 'tenant' && <TenantDashboard view={view} />}

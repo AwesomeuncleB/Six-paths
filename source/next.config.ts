@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  // These two stop the dev server from adding its own notes file to the project.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // Pin the project root so a stray lockfile in a parent folder is not picked up.
   turbopack: { root: process.cwd() },
   images: { formats: ['image/avif', 'image/webp'], qualities: [60], minimumCacheTTL: 60 * 60 * 24 * 31 },
@@ -9,6 +13,17 @@ const nextConfig: NextConfig = {
   async headers() {
     const days = (n: number) => [{ key: 'Cache-Control', value: `public, max-age=${n * 86400}` }];
     return [
+      {
+        source: '/:path*',
+        headers: [
+          // Other sites cannot show this one in a frame, change its base address, or receive its forms.
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        ],
+      },
       { source: '/photos/:path*', headers: days(30) },
       { source: '/share/:path*', headers: days(30) },
       { source: '/fonts/:path*', headers: days(365) },

@@ -48,7 +48,11 @@ Facts and decisions that the redesign needs. Nothing here is guessed in the site
 ## Outside this brief
 
 16. Is AUTH_SECRET set on Vercel? Without it, the app uses a default value that is in the code, and sign-in sessions are not safe. Set it before launch.
-17. Is Upstash Redis connected on Vercel? Without it, changes on the live site do not persist.
+17. Create a Turso database and add its URL and token to the host. Without a database, changes on the live site do not persist.
+23. Create a Monnify account and add the sandbox keys to the host. Test a payment there before you ask Monnify for live access.
+24. Which email address must password reset codes come from? This needs a domain and a Resend account.
+25. Which SMS provider do you want for phone codes? Until then, phone codes show on screen, so phone verification proves nothing.
+26. The Six Paths wallet holds customer money. Ask a lawyer or Monnify if this needs a licence in Nigeria.
 
 ## Photos
 

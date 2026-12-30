@@ -1,3 +1,5 @@
+import type { Action } from './actions';
+
 export type Role = 'tenant' | 'agent' | 'repairer' | 'admin';
 
 export type Category = 'house-sale' | 'house-rent' | 'shortlet' | 'hotel' | 'shop' | 'office' | 'land';
@@ -32,6 +34,8 @@ export type Listing = {
   /** Rentals/shortlets: refundable caution deposit. */
   deposit: number;
   maxGuests: number;
+  /** Hotels: how many rooms of this type can be booked for the same night. Not set means 1. */
+  rooms?: number;
   /** Hotels: room type. Land: title document. */
   detail: string;
   createdAt: string;
@@ -56,6 +60,26 @@ export type User = {
   trade?: string;
   rating?: number;
   createdAt: string;
+  /** Sign-in protection. Never sent to the browser. */
+  security?: {
+    /** Wrong passwords in a row, and when sign-in opens again after too many. */
+    fails?: number;
+    lockedUntil?: string;
+    /** Password reset code. `tries` counts wrong codes until `triesUntil`, across new codes too. */
+    resetHash?: string;
+    resetExpires?: string;
+    resetTries?: number;
+    resetTriesUntil?: string;
+    /** Sessions started before this time (ms) are signed out. Set when the password changes. */
+    sessionsFrom?: number;
+    /** Signed-out sessions, named by their expiry time (ms). Dropped once they expire. */
+    ended?: number[];
+    /** Admin sign-in code. Works like the reset code above. */
+    loginHash?: string;
+    loginExpires?: string;
+    loginTries?: number;
+    loginTriesUntil?: string;
+  };
 };
 
 export type CheckId = 'email' | 'phone' | 'id' | 'address' | 'company' | 'authority' | 'ownership';
@@ -77,7 +101,7 @@ export type Check = {
 };
 export type Verification = Partial<Record<CheckId, Check>>;
 
-export type PublicUser = Omit<User, 'passwordHash' | 'salt'>;
+export type PublicUser = Omit<User, 'passwordHash' | 'salt' | 'security'>;
 
 export type PaymentMethod = 'card' | 'transfer' | 'ussd' | 'wallet';
 
@@ -201,6 +225,25 @@ export type Settings = {
   subscriptionFee?: number;
 };
 
+/** A payment sent to Monnify. The action runs only after Monnify confirms the money. */
+export type PaymentIntent = {
+  reference: string;
+  /** Monnify's own reference. */
+  transaction: string;
+  userId: string;
+  action: Action;
+  amount: number;
+  label: string;
+  listingId: string | null;
+  /** Credited: paid, but the action was no longer possible, so the money went to the wallet. */
+  status: 'Pending' | 'Done' | 'Credited';
+  /** What the payer sees when it is finished. */
+  message?: string;
+  createdAt: string;
+};
+
+export type Activity = { id: string; userId: string; name: string; text: string; date: string };
+
 export type Store = {
   version: number;
   listings: Listing[];
@@ -214,5 +257,10 @@ export type Store = {
   commissions: Commission[];
   leads: Lead[];
   notices: Notice[];
+  intents?: PaymentIntent[];
+  /** What admins did, newest first. */
+  activity?: Activity[];
+  /** Times (ms) of recent requests, by limit name. See lib/limit.ts. */
+  limits?: Record<string, number[]>;
   settings: Settings;
 };

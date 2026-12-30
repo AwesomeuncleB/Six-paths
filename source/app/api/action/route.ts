@@ -1,14 +1,23 @@
 import { z } from 'zod';
 import { actionSchema, runAction } from '@/lib/actions';
-import { sessionUserId } from '@/lib/auth';
-import { AppError, updateStore } from '@/lib/store';
+import { limitVisitor, visitorOf } from '@/lib/limit';
+import { readSession, userOf } from '@/lib/auth';
+import { needsCheckout, startPayment } from '@/lib/payments';
+import { siteOrigin } from '@/lib/origin';
+import { AppError, getStore, updateStore } from '@/lib/store';
 
 export async function POST(request: Request) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return Response.json({ error: 'Request not allowed' }, { status: 403 });
   try {
     const action = actionSchema.parse(await request.json());
-    const userId = await sessionUserId();
-    const result = await updateStore(s => runAction(s, userId, action));
+    const session = await readSession();
+    const visitor = action.type === 'lead' ? await visitorOf(request) : null;
+    const result = needsCheckout(action)
+      ? await startPayment(userOf(await getStore(), session)?.id ?? null, action, siteOrigin(request))
+      : await updateStore(s => {
+        if (action.type === 'lead') limitVisitor(s, 'lead', visitor, 10, 300);
+        return runAction(s, userOf(s, session)?.id ?? null, action);
+      });
     if (result.failed) return Response.json({ error: result.message }, { status: 400 });
     return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

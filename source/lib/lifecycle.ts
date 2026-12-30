@@ -1,5 +1,8 @@
 import type { Store } from './types';
 
+/** Keeps the last 4 characters of an ID number. */
+export const mask = (v: string) => (v.startsWith('••••') ? v : `•••• ${v.trim().slice(-4)}`);
+
 /**
  * Time-based changes that happen without anyone clicking: a lease that has run out ends
  * and its space goes back on the market, and a lister whose paid month has ended returns to
@@ -21,6 +24,12 @@ export function settle(s: Store, now = new Date().toISOString()): boolean {
     s.users.filter(u => u.role === 'admin').forEach(u => say(u.id, `${l?.title ?? 'A space'} is back on the market after its lease ended.`));
   }
   for (const u of s.users) {
+    // ID numbers are not needed after the decision.
+    const id = u.verification?.id;
+    if (id?.details && (id.status === 'Verified' || id.status === 'Rejected') && !id.details.startsWith('••••') && !id.details.startsWith('enc:')) {
+      id.details = mask(id.details);
+      changed = true;
+    }
     if (!u.subscription || u.subscription.lapseNoted || u.subscription.paidUntil > now) continue;
     u.subscription.lapseNoted = true;
     changed = true;

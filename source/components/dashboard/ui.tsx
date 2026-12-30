@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { Bell, ExternalLink, LogOut, Menu, X, type LucideIcon } from 'lucide-react';
+import { Bell, ExternalLink, KeyRound, LogOut, Menu, X, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Logo } from '@/components/site/logo';
 import { shortDate } from '@/lib/catalog';
@@ -55,6 +55,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
       {nav}
       <div className="mt-auto space-y-1">
         <Link href="/properties" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><ExternalLink className="size-4" />Browse listings</Link>
+        <Link href="/forgot-password" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><KeyRound className="size-4" />Change password</Link>
         <div className="flex items-center gap-3 rounded-xl border border-white/10 p-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold text-xs font-bold text-ink">{user.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</span>
           <span className="min-w-0 flex-1">
@@ -132,7 +133,7 @@ export function Stat({ label, value, hint, icon: Icon, tone = 'plain' }: { label
 
 export function Panel({ title, description, action, children, className = '' }: { title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-2xl border border-border bg-card shadow-[0_18px_40px_-36px_rgba(12,11,9,0.45)] ${className}`}>
+    <section className={`min-w-0 rounded-2xl border border-border bg-card shadow-[0_18px_40px_-36px_rgba(12,11,9,0.45)] ${className}`}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div>
           <h2 className="font-display text-lg font-medium">{title}</h2>

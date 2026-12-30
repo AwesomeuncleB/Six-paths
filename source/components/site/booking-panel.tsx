@@ -116,7 +116,7 @@ export function BookingPanel({ listing: l, viewer, mine = null }: { listing: Lis
             </div>
             <label className="block text-sm">{flow === 'hotel' ? 'Rooms' : 'Guests'}
               <select value={count} onChange={e => setCount(Number(e.target.value))} className={field}>
-                {Array.from({ length: flow === 'hotel' ? 5 : l.maxGuests || 4 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
+                {Array.from({ length: flow === 'hotel' ? Math.min(5, l.rooms ?? 1) : l.maxGuests || 4 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
             {flow === 'hotel' && (

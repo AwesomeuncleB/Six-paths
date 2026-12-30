@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import { Toaster } from '@/components/ui/sonner';
+import { PayModeProvider } from '@/components/site/pay-mode';
+import { payMode } from '@/lib/gateway';
 import { siteUrl } from '@/lib/seo';
 import './globals.css';
 
-export const viewport: Viewport = { themeColor: '#0c0b09' };
+export const viewport: Viewport = { themeColor: '#ffffff' };
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -32,7 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
-        {children}
+        <PayModeProvider mode={payMode()}>{children}</PayModeProvider>
         <Toaster position="bottom-right" richColors theme="light" />
       </body>
     </html>

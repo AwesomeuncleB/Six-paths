@@ -180,6 +180,13 @@ export function AdminDashboard({ view }: { view: AdminView }) {
         </Panel>
       )}
 
+      {tab === 'settings' && (
+        <Panel title="Admin activity" description="The last 100 changes and sign-ins by admins.">
+          <Table head={['Date', 'Admin', 'What changed']} empty="Nothing yet."
+            rows={view.activity.map(x => [new Date(x.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }), x.name, x.text])} />
+        </Panel>
+      )}
+
       <ListingForm open={adding} onClose={() => setAdding(false)} agents={view.users.filter(u => u.role === 'agent' && u.status === 'Active').map(u => ({ id: u.id, name: u.name }))} />
       <Modal open={!!assign} onClose={() => setAssign(null)} title="Assign repairer" description="The repairer gets the job offer and can accept or decline.">
         {assign && <>

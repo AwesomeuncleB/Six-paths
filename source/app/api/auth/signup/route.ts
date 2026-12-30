@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import { hashPassword, setSession } from '@/lib/auth';
-import { AppError, updateStore } from '@/lib/store';
+import { MIN_PASSWORD, normalizePhone } from '@/lib/account';
+import { hashPassword, isDemo, setSession } from '@/lib/auth';
+import { isOver, limitVisitor, visitorOf } from '@/lib/limit';
+import { AppError, getStore, updateStore } from '@/lib/store';
 
 const schema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email().max(200),
-  phone: z.string().trim().min(7).max(30),
-  password: z.string().min(8, 'Use at least 8 characters.').max(200),
+  phone: z.string().max(30).transform((v, ctx) => normalizePhone(v) ?? (ctx.addIssue({ code: 'custom', message: 'Enter a phone number such as 0803 123 4567.' }), z.NEVER)),
+  password: z.string().min(MIN_PASSWORD, `Use at least ${MIN_PASSWORD} characters for your password.`).max(200),
   role: z.enum(['tenant', 'agent', 'owner', 'repairer']),
   trade: z.string().trim().max(60).optional(),
 });
@@ -17,9 +19,15 @@ export async function POST(request: Request) {
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? 'Check the form and try again.' }, { status: 400 });
   const input = parsed.data;
   if (input.role === 'repairer' && !input.trade) return Response.json({ error: 'Choose your trade.' }, { status: 400 });
-  const { hash, salt } = await hashPassword(input.password);
+  // Kept for the first admin. See ADMIN_EMAIL in the sign-in route.
+  if (isDemo(input.email) || input.email === process.env.ADMIN_EMAIL?.trim().toLowerCase()) return Response.json({ error: 'This email cannot be used to create an account.' }, { status: 400 });
   try {
+    const visitor = await visitorOf(request);
+    // Checked first as well, because hashing a password is slow work that a bot could use against the site.
+    if (visitor && isOver(await getStore(), `signup:${visitor}`, 10)) throw new AppError('Too many requests. Please try again in an hour.');
+    const { hash, salt } = await hashPassword(input.password);
     const user = await updateStore(s => {
+      limitVisitor(s, 'signup', visitor, 10, 200);
       if (s.users.some(u => u.email.toLowerCase() === input.email)) throw new AppError('An account with this email already exists. Sign in instead.');
       // Repairers are vetted before they can take jobs; tenants and agents can start right away.
       // Owners listing their own property use the agent workspace, with ownership proof instead of agency papers.

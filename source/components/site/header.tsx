@@ -28,9 +28,9 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
   }
 
   return (
-    <header className="on-dark sticky top-0 z-40 border-b border-ink-border bg-ink text-white">
+    <header className="sticky top-0 z-40 border-b border-line bg-surface text-text">
       <div className="page-width flex h-(--header-height) items-center gap-4">
-        <Logo />
+        <Logo colour="dark" />
         <nav aria-label="Listing types" className="ml-2 hidden h-full lg:block">
           <ul className="flex h-full">
             {categories.map(c => (
@@ -38,7 +38,7 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
                 <Link
                   href={browsePath({ category: c.id })}
                   aria-current={active === c.id ? 'page' : undefined}
-                  className="focus-ring flex h-full items-center border-y-2 border-transparent px-3 text-nav transition-colors hover:text-gold-light aria-[current=page]:border-b-gold"
+                  className="focus-ring flex h-full items-center border-y-2 border-transparent px-3 text-nav transition-colors hover:text-gold-dark aria-[current=page]:border-b-gold-dark"
                 >
                   {c.short}
                 </Link>
@@ -47,12 +47,12 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          {!user && <Link href="/signin" className="focus-ring hidden min-h-11 items-center rounded-input px-3 text-nav transition-colors hover:text-gold-light sm:flex">Sign in</Link>}
+          {!user && <Link href="/signin" className="focus-ring hidden min-h-11 items-center rounded-input px-3 text-nav transition-colors hover:text-gold-dark sm:flex">Sign in</Link>}
           {listHref && <Button asChild className="hidden sm:inline-flex"><Link href={listHref}>List a property</Link></Button>}
           {user && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline-dark" className="hidden font-normal sm:inline-flex" aria-label={`Account menu for ${user.name}`}>
+                <Button variant="outline" className="hidden font-normal sm:inline-flex" aria-label={`Account menu for ${user.name}`}>
                   <CircleUser strokeWidth={1.5} /><span className="max-w-32 truncate">{user.name.split(' ')[0]}</span><ChevronDown strokeWidth={1.5} />
                 </Button>
               </DropdownMenuTrigger>
@@ -65,10 +65,10 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
           <Dialog.Root open={open} onOpenChange={setOpen}>
             <Dialog.Trigger className="focus-ring -mr-3 flex size-11 cursor-pointer items-center justify-center rounded-input lg:hidden" aria-label="Open menu"><Menu className="size-5" strokeWidth={1.5} /></Dialog.Trigger>
             <Dialog.Portal>
-              <Dialog.Content aria-describedby={undefined} className="on-dark fixed inset-0 z-50 overflow-y-auto bg-ink text-white outline-none lg:hidden">
+              <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 overflow-y-auto bg-surface text-text outline-none lg:hidden">
                 <Dialog.Title className="sr-only">Menu</Dialog.Title>
-                <div className="page-width flex h-(--header-height) items-center justify-between border-b border-ink-border">
-                  <span onClick={() => setOpen(false)}><Logo /></span>
+                <div className="page-width flex h-(--header-height) items-center justify-between border-b border-line">
+                  <span onClick={() => setOpen(false)}><Logo colour="dark" /></span>
                   <Dialog.Close className="focus-ring -mr-3 flex size-11 cursor-pointer items-center justify-center rounded-input" aria-label="Close menu"><X className="size-5" strokeWidth={1.5} /></Dialog.Close>
                 </div>
                 <nav aria-label="Listing types" className="page-width py-4">
@@ -79,7 +79,7 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
                           href={browsePath({ category: c.id })}
                           onClick={() => setOpen(false)}
                           aria-current={active === c.id ? 'page' : undefined}
-                          className="focus-ring flex min-h-12 items-center border-b border-ink-border text-base aria-[current=page]:border-gold aria-[current=page]:font-semibold"
+                          className="focus-ring flex min-h-12 items-center border-b border-line text-base aria-[current=page]:border-gold-dark aria-[current=page]:font-semibold"
                         >
                           {c.short}
                         </Link>
@@ -90,9 +90,9 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
                 <div className="page-width grid gap-3 pb-8 sm:hidden">
                   {listHref && <Button asChild><Link href={listHref} onClick={() => setOpen(false)}>List a property</Link></Button>}
                   {user ? <>
-                    <Button asChild variant="outline-dark"><Link href="/dashboard" onClick={() => setOpen(false)}>My dashboard</Link></Button>
-                    <Button variant="outline-dark" onClick={signOut}>Sign out</Button>
-                  </> : <Button asChild variant="outline-dark"><Link href="/signin" onClick={() => setOpen(false)}>Sign in</Link></Button>}
+                    <Button asChild variant="outline"><Link href="/dashboard" onClick={() => setOpen(false)}>My dashboard</Link></Button>
+                    <Button variant="outline" onClick={signOut}>Sign out</Button>
+                  </> : <Button asChild variant="outline"><Link href="/signin" onClick={() => setOpen(false)}>Sign in</Link></Button>}
                 </div>
               </Dialog.Content>
             </Dialog.Portal>
