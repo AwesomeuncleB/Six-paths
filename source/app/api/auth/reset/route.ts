@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MIN_PASSWORD } from '@/lib/account';
-import { hashPassword, isDemo, setSession } from '@/lib/auth';
+import { hashPassword, setSession } from '@/lib/auth';
+import { isDemo } from '@/lib/demo';
 import { hashCode } from '@/lib/messenger';
 import { updateStore } from '@/lib/store';
 

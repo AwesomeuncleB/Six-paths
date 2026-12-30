@@ -26,7 +26,7 @@ Each account type has its own checklist (`lib/verification.ts`):
 | Agent | Email, phone, ID, address, agency or company details, written authority to market the property | Listings going live |
 | Property owner | Email, phone, ID, address, proof of ownership | Listings going live |
 
-Email and phone use 6-digit codes that expire after 10 minutes, one code a minute at most, cancelled after 5 wrong tries. Email codes go out through Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Phone codes are still simulated and shown on screen: add an SMS provider in `lib/messenger.ts` before launch. With `MONNIFY_ENV=live` and no provider, no code is shown. An admin contacts the person and approves the number under Verification. Documents are reviewed by an admin under Verification. Only the file name is recorded for now: connect file storage (for example Vercel Blob, S3 or Cloudflare R2) to keep the files.
+Email and phone use 6-digit codes that expire after 10 minutes, one code a minute at most, cancelled after 5 wrong tries. Every email uses the branded design in `lib/emails.ts`, and new accounts get a welcome email. Email codes go out through Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Phone codes are still simulated and shown on screen: add an SMS provider in `lib/messenger.ts` before launch. With `MONNIFY_ENV=live` and no provider, no code is shown. An admin contacts the person and approves the number under Verification. Documents are reviewed by an admin under Verification. Only the file name is recorded for now: connect file storage (for example Vercel Blob, S3 or Cloudflare R2) to keep the files.
 
 ## Photos
 
@@ -53,8 +53,7 @@ Sign-up creates client, agent, property owner or repairer accounts. Repairers ne
 - Phone numbers are saved in one format: `+2348031234567`.
 - 5 wrong passwords in a row lock sign-in for 15 minutes.
 - **Forgot password** emails a 6-digit code. It works for 10 minutes. A new password signs out every other device. In production this needs Resend. In development, the code is in the server log.
-- Demo accounts close when `HIDE_DEMO_ACCOUNTS=1` or `MONNIFY_ENV=live`.
-- On a hosted site, the demo admin is closed unless `DEMO_ADMIN=on`.
+- Demo accounts and sample listings show only on a local copy (`lib/demo.ts`). A hosted site starts empty. Set `DEMO_DATA=on` to bring them back on a test site.
 - Admins with a real account also need a 6-digit code from their email at sign-in, once Resend is connected.
 - Admin sign-ins and changes are listed in Settings, Admin activity.
 - Signing out ends the session on the server.

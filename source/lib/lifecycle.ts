@@ -1,3 +1,4 @@
+import { demoData, removeDemo } from './demo';
 import type { Store } from './types';
 
 /** Keeps the last 4 characters of an ID number. */
@@ -10,7 +11,7 @@ export const mask = (v: string) => (v.startsWith('••••') ? v : `••�
  * behaves like a scheduled job without needing one. Returns true when something changed.
  */
 export function settle(s: Store, now = new Date().toISOString()): boolean {
-  let changed = false;
+  let changed = !demoData() && removeDemo(s);
   for (const lease of s.leases) {
     if (lease.status !== 'Active' || lease.end > now) continue;
     lease.status = 'Ended';

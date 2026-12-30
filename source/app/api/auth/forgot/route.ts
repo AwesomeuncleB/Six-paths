@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isDemo } from '@/lib/auth';
+import { isDemo } from '@/lib/demo';
+import { resetEmail } from '@/lib/emails';
 import { hashCode, messenger, newCode } from '@/lib/messenger';
 import { count, isOver } from '@/lib/limit';
 import { getStore, updateStore } from '@/lib/store';
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
       u.security = { ...u.security, resetHash, resetExpires: new Date(Date.now() + MINUTES * 60_000).toISOString() };
     });
     if (dev && messenger.simulated('email')) console.log(`Password reset code for ${email}: ${code}`);
-    await messenger.send({ channel: 'email', to: user.email, subject: 'Reset your Six Paths password', text: `Your password reset code is ${code}. It expires in ${MINUTES} minutes.\n\nIf you did not ask for this, ignore this email. Your password has not changed.` });
+    await messenger.send({ channel: 'email', to: user.email, ...resetEmail(code) });
   } catch (e) {
     console.error('Password reset email failed', e);
   }

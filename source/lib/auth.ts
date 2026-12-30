@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { demoData, isDemo } from './demo';
 import type { PublicUser, Store, User } from './types';
 
 export const SESSION_COOKIE = 'sp_session';
@@ -77,19 +78,10 @@ export async function readSession() {
 /** The account behind a session, or null when it is suspended, closed, or its password changed after sign-in. */
 export function userOf(store: Store, session: Awaited<ReturnType<typeof readSession>>) {
   const user = session && store.users.find(u => u.id === session.userId);
-  if (!user || user.status === 'Suspended' || (isDemo(user.email) && !demoOpen(user.email))) return null;
+  if (!user || user.status === 'Suspended' || (isDemo(user.email) && !demoData())) return null;
   if (user.security?.ended?.includes(session.expires)) return null;
   return session.startedAt < (user.security?.sessionsFrom ?? 0) ? null : user;
 }
-
-/**
- * The demo password is public, so demo accounts close when they are hidden or when real money moves.
- * The demo admin can read every enquiry and account, so on a hosted site it also needs DEMO_ADMIN=on.
- */
-export const isDemo = (email: string) => email.toLowerCase().endsWith('@sixpaths.demo');
-export const demoOpen = (email = '') =>
-  process.env.HIDE_DEMO_ACCOUNTS !== '1' && process.env.MONNIFY_ENV !== 'live' &&
-  (!email.toLowerCase().startsWith('admin@') || process.env.NODE_ENV !== 'production' || process.env.DEMO_ADMIN === 'on');
 
 export function publicUser(u: User): PublicUser {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars

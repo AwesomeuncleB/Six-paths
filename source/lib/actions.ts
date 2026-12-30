@@ -3,6 +3,7 @@ import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePl
 import { newReference, payMode } from './gateway';
 import { canPayMonth, listerShare, planNow } from './plans';
 import { hashCode, messenger, newCode } from './messenger';
+import { verifyEmail } from './emails';
 import { limit } from './limit';
 import { mask } from './lifecycle';
 import { seal, unseal } from './private';
@@ -191,7 +192,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         return { message: `We will contact you on ${to} to confirm it.` };
       }
       const code = newCode();
-      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, subject: 'Your Six Paths code', text: `Your Six Paths code is ${code}. It expires in 10 minutes.` });
+      const sent = await messenger.send({ channel: a.check === 'email' ? 'email' : 'sms', to: a.check === 'email' ? u.email : u.phone, ...(a.check === 'email' ? verifyEmail(code) : { subject: '', text: `Your Six Paths code is ${code}. It expires in 10 minutes.` }) });
       if (!sent.ok) fail(sent.error);
       setCheck(u, a.check, { status: 'Code sent', attempts: 0, codeHash: await hashCode(u.id, code), codeExpires: new Date(Date.now() + 10 * 60_000).toISOString() });
       const where = a.check === 'email' ? u.email : u.phone;

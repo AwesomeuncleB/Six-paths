@@ -1,13 +1,14 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { Check, ClipboardList, CreditCard, HardHat, House, Landmark, MessagesSquare, ReceiptText, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
+import { Check, ClipboardList, CreditCard, HardHat, House, Landmark, MessagesSquare, Plus, ReceiptText, Smartphone, Wallet, type LucideIcon } from 'lucide-react';
 import { JsonLd } from '@/components/site/json-ld';
 import { ListingCard } from '@/components/site/listing-card';
 import { ListingRow } from '@/components/site/listing-row';
 import { SearchBar } from '@/components/site/search-bar';
 import { TypeRow } from '@/components/site/type-row';
 import { Button } from '@/components/ui/button';
-import { heroPhoto, ownerPhoto } from '@/lib/listing-photos';
+import { heroPhoto, ownerPhoto, typePhotos } from '@/lib/listing-photos';
+import { categories } from '@/lib/catalog';
 import { getStore } from '@/lib/store';
 import type { Category } from '@/lib/types';
 import { organization, seo, website } from '@/lib/seo';
@@ -51,6 +52,34 @@ const rows: { title: string; types: Category[] }[] = [
   { title: 'Shops, offices and land', types: ['shop', 'office', 'land'] },
 ];
 
+/** Shown while there are no listings, so the page is not empty. These photos stand for a type of property. They are not listings. */
+function TypePhotos() {
+  const tile = 'focus-ring group block rounded-photo';
+  const frame = 'relative block aspect-[4/3] overflow-hidden rounded-photo bg-cream-2';
+  return (
+    <section aria-labelledby="types">
+      <h2 id="types" className={h2}>Choose what you need</h2>
+      <p className="mt-2">New listings appear here when our team approves them.</p>
+      <ul className="mt-6 grid grid-cols-2 gap-x-(--gutter) gap-y-6 lg:grid-cols-4">
+        {categories.map((c, i) => (
+          <li key={c.id}>
+            <Link href={browsePath({ category: c.id })} className={tile}>
+              <span className={frame}><Image src={typePhotos[c.id]} alt="" fill loading={i < 2 ? 'eager' : 'lazy'} sizes="(min-width: 1280px) 282px, (min-width: 1024px) 23vw, 46vw" className="object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none" /></span>
+              <span className="mt-3 block font-semibold group-hover:underline group-hover:underline-offset-4">{c.label}</span>
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link href="/signup?role=owner" className={tile}>
+            <span className={`${frame} flex items-center justify-center text-gold-dark`}><Plus aria-hidden className="size-12" strokeWidth={1} /></span>
+            <span className="mt-3 block font-semibold group-hover:underline group-hover:underline-offset-4">List your property</span>
+          </Link>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
 export default async function HomePage() {
   const available = publicListings(await getStore()).filter(l => l.status === 'Available');
 
@@ -73,14 +102,16 @@ export default async function HomePage() {
 
       <div className="page-width">
         <div className="relative z-10 mx-auto -mt-8 max-w-4xl"><SearchBar /></div>
-        <div className="mt-6"><TypeRow href={c => browsePath({ category: c ?? undefined })} count={c => available.filter(l => l.category === c).length} /></div>
+        {available.length > 0 && <div className="mt-6"><TypeRow href={c => browsePath({ category: c ?? undefined })} count={c => available.filter(l => l.category === c).length} /></div>}
 
         <div className="space-y-12 py-8">
           {rows.map(r => {
             const found = available.filter(l => r.types.includes(l.category)).sort((a, b) => Number(b.featured) - Number(a.featured));
             return found.length > 0 && <ListingRow key={r.title} title={r.title}>{found.map((l, i) => <li key={l.id}><ListingCard listing={l} first={r === rows[0] && i === 0} /></li>)}</ListingRow>;
           })}
-          <div className="text-center"><Button asChild variant="outline" size="lg"><Link href="/properties">View all {available.length} listings</Link></Button></div>
+          {available.length > 0
+            ? <div className="text-center"><Button asChild variant="outline" size="lg"><Link href="/properties">View all {available.length} listings</Link></Button></div>
+            : <TypePhotos />}
         </div>
       </div>
 

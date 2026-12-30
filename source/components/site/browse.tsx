@@ -106,9 +106,9 @@ export async function Browse({ query, place }: { query: Query; place: Place }) {
           <div className="mt-6 grid gap-x-(--gutter) gap-y-8 sm:grid-cols-2 lg:grid-cols-4">{shown.map((l, i) => <ListingCard key={l.id} listing={l} first={i === 0} headingLevel="h2" />)}</div>
         ) : (
           <div className="mt-6 rounded-photo border border-line bg-cream p-8 text-center">
-            <h2 className="text-xl font-semibold">No listings match your search</h2>
-            <p className="mt-2 mb-6">Try another city or a higher price.</p>
-            <Button asChild><Link href={clear}>Clear filters</Link></Button>
+            <h2 className="text-xl font-semibold">{chips.length ? 'No listings match your search' : 'No listings here yet'}</h2>
+            <p className="mt-2 mb-6">{chips.length ? 'Try another city or a higher price.' : 'Tell us what you need and we will help you look.'}</p>
+            <Button asChild>{chips.length ? <Link href={clear}>Clear filters</Link> : <Link href="/contact">Contact us</Link>}</Button>
           </div>
         )}
 

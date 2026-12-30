@@ -28,6 +28,14 @@ export const listingPhotos: Record<string, ListingPhoto> = {
 
 export const heroPhoto = { src: '/photos/two-storey-house-palm-trees.webp', alt: 'Two-storey house with palm trees and a stone wall, with the lights on' };
 
+/** One stock photo for each type of property, for the home page. */
+export const typePhotos: Record<Listing['category'], string> = {
+  'house-rent': '/photos/duplex-kawo-kaduna.webp', 'house-sale': '/photos/detached-house-lekki-lagos.webp',
+  shortlet: '/photos/shortlet-living-room-maitama-abuja.webp', hotel: '/photos/deluxe-hotel-room-kaduna.webp',
+  shop: '/photos/shop-interior-kaduna-central.webp', office: '/photos/open-plan-office-central-area-abuja.webp',
+  land: '/photos/residential-plot-millennium-city-kaduna.webp',
+};
+
 /** The main photo of a listing, or null when it has none. Old stock links do not count as photos of the listing. */
 export function coverOf(l: Pick<Listing, 'id' | 'image' | 'title'>): ListingPhoto | null {
   return listingPhotos[l.id] ?? (l.image.startsWith('/photos/') ? { src: l.image, alt: l.title, label: 'Main photo' } : null);

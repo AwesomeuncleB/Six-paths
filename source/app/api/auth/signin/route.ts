@@ -1,7 +1,9 @@
 import { z } from 'zod';
-import { demoOpen, hashPassword, isDemo, setSession, verifyPassword } from '@/lib/auth';
+import { hashPassword, setSession, verifyPassword } from '@/lib/auth';
+import { demoData, isDemo } from '@/lib/demo';
 import { recordActivity } from '@/lib/actions';
 import { count, isOver, visitorOf } from '@/lib/limit';
+import { adminCodeEmail } from '@/lib/emails';
 import { hashCode, messenger, newCode } from '@/lib/messenger';
 import { AppError, getStore, updateStore } from '@/lib/store';
 import type { User } from '@/lib/types';
@@ -11,7 +13,7 @@ const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 const WRONG = 'That email and password do not match.';
 
-/** The first admin comes from ADMIN_EMAIL and ADMIN_PASSWORD, because the demo admin closes before launch. It is created once, at its first sign-in. */
+/** The first admin comes from ADMIN_EMAIL and ADMIN_PASSWORD, because a hosted site has no demo admin. It is created once, at its first sign-in. */
 async function firstAdmin(email: string, password: string) {
   const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12 || email !== ADMIN_EMAIL.trim().toLowerCase() || password !== ADMIN_PASSWORD) return;
@@ -38,7 +40,7 @@ async function adminCode(user: User, code: string | undefined): Promise<{ needCo
       const u = s.users.find(x => x.id === user.id)!;
       u.security = { ...u.security, loginHash, loginExpires: new Date(Date.now() + 10 * 60_000).toISOString() };
     });
-    const sent = await messenger.send({ channel: 'email', to: user.email, subject: 'Your Six Paths admin code', text: `Your sign-in code is ${fresh}. It expires in 10 minutes.\n\nIf you did not sign in, somebody knows your password. Reset it now.` });
+    const sent = await messenger.send({ channel: 'email', to: user.email, ...adminCodeEmail(fresh) });
     if (sent.ok) return { needCode: true };
     await updateStore(s => { const u = s.users.find(x => x.id === user.id)!; u.security = { ...u.security, loginHash: undefined, loginExpires: undefined }; });
     return { error: sent.error };
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return Response.json({ error: 'Enter your email and password.' }, { status: 400 });
   const { email, password, code } = parsed.data;
   const wrong = () => Response.json({ error: WRONG }, { status: 401 });
-  if (isDemo(email) && !demoOpen(email)) return wrong();
+  if (isDemo(email) && !demoData()) return wrong();
   try {
     const visitor = await visitorOf(request);
     // Stops one visitor from trying a common password on many accounts.

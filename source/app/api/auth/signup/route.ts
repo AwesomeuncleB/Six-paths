@@ -1,7 +1,11 @@
+import { after } from 'next/server';
 import { z } from 'zod';
 import { MIN_PASSWORD, normalizePhone } from '@/lib/account';
-import { hashPassword, isDemo, setSession } from '@/lib/auth';
+import { hashPassword, setSession } from '@/lib/auth';
+import { isDemo } from '@/lib/demo';
 import { isOver, limitVisitor, visitorOf } from '@/lib/limit';
+import { welcomeEmail } from '@/lib/emails';
+import { messenger } from '@/lib/messenger';
 import { AppError, getStore, updateStore } from '@/lib/store';
 
 const schema = z.object({
@@ -44,6 +48,8 @@ export async function POST(request: Request) {
       return u;
     });
     await setSession(user.id);
+    // Sent after the reply, so a slow email service does not hold up the sign-up.
+    after(() => messenger.send({ channel: 'email', to: user.email, ...welcomeEmail(user) }));
     return Response.json({ ok: true, role: user.role });
   } catch (e) {
     if (e instanceof AppError) return Response.json({ error: e.message }, { status: 409 });
