@@ -1,3 +1,4 @@
+import { photoUrl } from './photos';
 import type { Listing } from './types';
 
 export type ListingPhoto = { src: string; alt: string; label: string };
@@ -36,8 +37,12 @@ export const typePhotos: Record<Listing['category'], string> = {
   land: '/photos/residential-plot-millennium-city-kaduna.webp',
 };
 
+type Shown = Pick<Listing, 'id' | 'image' | 'title' | 'photos'>;
+const uploaded = (l: Shown): ListingPhoto[] => (l.photos ?? []).map((id, i) => ({ src: photoUrl(id), alt: `${l.title}, photo ${i + 1}`, label: i ? `Photo ${i + 1}` : 'Main photo' }));
+
 /** The main photo of a listing, or null when it has none. Old stock links do not count as photos of the listing. */
-export function coverOf(l: Pick<Listing, 'id' | 'image' | 'title'>): ListingPhoto | null {
+export function coverOf(l: Shown): ListingPhoto | null {
+  if (l.photos?.length) return uploaded(l)[0];
   return listingPhotos[l.id] ?? (l.image.startsWith('/photos/') ? { src: l.image, alt: l.title, label: 'Main photo' } : null);
 }
 
@@ -97,7 +102,8 @@ const rooms: Record<string, ListingPhoto[]> = {
 };
 
 /** The cover, then the inside photos. Empty when the listing has no photos. */
-export function photosOf(l: Pick<Listing, 'id' | 'image' | 'title'>): ListingPhoto[] {
+export function photosOf(l: Shown): ListingPhoto[] {
+  if (l.photos?.length) return uploaded(l);
   const cover = coverOf(l);
   return cover ? [cover, ...(rooms[l.id] ?? [])] : [];
 }

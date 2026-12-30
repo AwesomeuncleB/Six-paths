@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { hashPassword, setSession, verifyPassword } from '@/lib/auth';
 import { demoData, isDemo } from '@/lib/demo';
+import { adminUrl, rightHost } from '@/lib/hosts';
+import { siteUrl } from '@/lib/seo';
 import { recordActivity } from '@/lib/actions';
 import { count, isOver, visitorOf } from '@/lib/limit';
 import { adminCodeEmail } from '@/lib/emails';
@@ -90,6 +92,11 @@ export async function POST(request: Request) {
       return wrong();
     }
     if (user.status === 'Suspended') return Response.json({ error: 'This account is suspended. Contact Six Paths support.' }, { status: 403 });
+    const host = request.headers.get('host');
+    if (!rightHost(user.role, host)) {
+      if (user.role === 'admin') return Response.json({ go: `${adminUrl()}/signin` });
+      return Response.json({ error: `This page is for the Six Paths team. Sign in at ${siteUrl.replace(/^https?:\/\//, '')} instead.` }, { status: 403 });
+    }
     if (user.role === 'admin' && !isDemo(email) && !messenger.simulated('email')) {
       const step = await adminCode(user, code);
       if (step) return Response.json(step, { status: 'error' in step ? 401 : 200 });

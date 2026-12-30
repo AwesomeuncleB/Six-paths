@@ -1,6 +1,7 @@
+import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
 import { unseal } from './private';
-import type { Listing, Store, User } from './types';
+import type { Listing, PublicUser, Store, User } from './types';
 
 /** What each role is allowed to see. Nothing outside these shapes leaves the server. */
 async function readable(u: User) {
@@ -41,19 +42,30 @@ export async function dashboardView(s: Store, u: User) {
     const jobs = s.repairs.filter(r => r.repairerId === u.id);
     return { ...base, role: 'repairer' as const, jobs, listings: listingsFor(jobs.map(j => j.listingId)) };
   }
+  // A sub-admin's browser gets only the areas they can open. Other areas get names, where a table needs them.
+  const can = (...list: Area[]) => list.some(x => canOpen(u, x));
+  const boss = isSuper(u);
+  const person = async (x: User): Promise<PublicUser> => {
+    if (can('people', 'verification')) {
+      const p = await readable(x);
+      return can('verification') ? p : { ...p, verification: undefined };
+    }
+    return { id: x.id, name: x.name, role: x.role, lister: x.lister, trade: x.trade, status: x.status, email: '', phone: '', wallet: 0, createdAt: x.createdAt };
+  };
   return {
     ...base,
     role: 'admin' as const,
-    listings: s.listings,
-    users: await Promise.all(s.users.map(readable)),
-    activity: (s.activity ?? []).slice(0, 100),
-    allPayments: s.payments,
-    leases: s.leases,
-    bookings: s.bookings,
-    purchases: s.purchases,
-    repairs: s.repairs,
-    commissions: s.commissions,
-    leads: s.leads,
+    boss,
+    listings: can('listings', 'repairs', 'payouts') ? s.listings : [],
+    users: await Promise.all(s.users.filter(x => boss || x.role !== 'admin' || x.id === u.id).map(person)),
+    activity: boss ? (s.activity ?? []).slice(0, 100) : [],
+    allPayments: can('payouts') ? s.payments : [],
+    leases: can('listings', 'payouts') ? s.leases : [],
+    bookings: can('listings', 'payouts') ? s.bookings : [],
+    purchases: can('listings', 'payouts') ? s.purchases : [],
+    repairs: can('repairs', 'payouts') ? s.repairs : [],
+    commissions: can('payouts') ? s.commissions : [],
+    leads: can('listings') ? s.leads : [],
   };
 }
 

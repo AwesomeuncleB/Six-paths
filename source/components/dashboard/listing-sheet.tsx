@@ -1,8 +1,10 @@
 'use client';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { ReactNode } from 'react';
-import { MapPin } from 'lucide-react';
-import { Modal } from './ui';
+import { useState, type ReactNode } from 'react';
+import { ImagePlus, MapPin } from 'lucide-react';
+import { PhotoPicker } from './photo-picker';
+import { Modal, SmallButton } from './ui';
+import { useAction } from '@/lib/client';
 import { Gallery } from '@/components/site/gallery';
 import { photosOf } from '@/lib/listing-photos';
 import { StatusPill } from '@/components/site/listing-card';
@@ -22,16 +24,35 @@ export function useListingParam() {
   return [id, (next: string) => go(next), () => go(null)] as const;
 }
 
+function EditPhotos({ listing: l, onDone }: { listing: Listing; onDone: () => void }) {
+  const { run, busy } = useAction();
+  const [photos, setPhotos] = useState(l.photos ?? []);
+  const [uploading, setUploading] = useState(false);
+  return (
+    <div>
+      <PhotoPicker value={photos} onChange={setPhotos} onBusy={setUploading} />
+      <div className="mt-3 flex gap-2">
+        <SmallButton disabled={busy || uploading} onClick={async () => { if (await run({ type: 'listingPhotos', id: l.id, photos })) onDone(); }}>Save photos</SmallButton>
+        <SmallButton variant="outline" disabled={busy || uploading} onClick={onDone}>Cancel</SmallButton>
+      </div>
+    </div>
+  );
+}
+
 /** A listing as the people who manage it see it: inside the dashboard, without the client checkout. */
 export function ListingSheet({ listing: l, onClose, facts, children }: {
   listing: Listing | undefined; onClose: () => void; facts: [string, ReactNode][]; children?: ReactNode;
 }) {
+  const [editing, setEditing] = useState(false);
   if (!l) return null;
   const c = categoryOf(l.category);
   return (
-    <Modal open onClose={onClose} title={l.title} description={`${c.label} · ${l.city}`} wide>
+    <Modal open onClose={() => { setEditing(false); onClose(); }} title={l.title} description={`${c.label} · ${l.city}`} wide>
       <div>
-        <Gallery images={photosOf(l)} />
+        {editing ? <EditPhotos listing={l} onDone={() => setEditing(false)} /> : <>
+          <Gallery images={photosOf(l)} />
+          <div className="mt-3"><SmallButton variant="outline" onClick={() => setEditing(true)}><ImagePlus className="size-3.5" />{l.photos?.length ? 'Change photos' : 'Add photos'}</SmallButton></div>
+        </>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="font-display tabular text-2xl">{money(l.price)}<span className="ml-1 text-sm font-normal text-muted-foreground">{c.unit}</span></p>
           <StatusPill status={l.status} />

@@ -1,5 +1,6 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { demoData, isDemo } from './demo';
+import { rightHost } from './hosts';
 import type { PublicUser, Store, User } from './types';
 
 export const SESSION_COOKIE = 'sp_session';
@@ -72,13 +73,15 @@ export async function clearSession() {
 
 /** The signed cookie. Always pass it through `userOf`, which checks the account. */
 export async function readSession() {
-  return readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
+  const session = await readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
+  return session && { ...session, host: (await headers()).get('host') };
 }
 
 /** The account behind a session, or null when it is suspended, closed, or its password changed after sign-in. */
 export function userOf(store: Store, session: Awaited<ReturnType<typeof readSession>>) {
   const user = session && store.users.find(u => u.id === session.userId);
   if (!user || user.status === 'Suspended' || (isDemo(user.email) && !demoData())) return null;
+  if (!rightHost(user.role, session.host)) return null;
   if (user.security?.ended?.includes(session.expires)) return null;
   return session.startedAt < (user.security?.sessionsFrom ?? 0) ? null : user;
 }

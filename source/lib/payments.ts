@@ -1,4 +1,5 @@
 import { Quote, runAction, type Action, type ActionResult } from './actions';
+import { adminsFor } from './access';
 import { money } from './catalog';
 import { checkoutStatus, newReference, payMode, startCheckout } from './gateway';
 import { AppError, getStore, updateStore } from './store';
@@ -71,7 +72,7 @@ export async function confirmPayment(reference: string, userId?: string): Promis
       s.payments.unshift({ id: crypto.randomUUID().slice(0, 12), reference, userId: payer.id, listingId: i.listingId, kind: 'wallet-topup', label: `Returned to wallet: ${i.label}`, amount: Math.round(i.amount), method, status: 'Successful', date: new Date().toISOString() });
       Object.assign(i, { status: 'Credited', message: `${e.message} We added ${money(i.amount)} to your wallet.` });
       note(payer.id, i.message!);
-      s.users.filter(u => u.role === 'admin').forEach(a => note(a.id, `${payer.name} paid ${money(i.amount)} for "${i.label}", but it could not be completed. The money is in their wallet.`));
+      adminsFor(s, 'payouts').forEach(a => note(a.id, `${payer.name} paid ${money(i.amount)} for "${i.label}", but it could not be completed. The money is in their wallet.`));
     }
     if (result.extra) {
       s.users.find(u => u.id === intent.userId)!.wallet += result.extra;

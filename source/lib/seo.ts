@@ -8,11 +8,13 @@ import { listingPath } from './urls';
 export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://six-paths.vercel.app').replace(/\/$/, '');
 export const absolute = (path: string) => `${siteUrl}${path === '/' ? '' : path}`;
 
+type ShareImage = { url: string; width?: number; height?: number; alt: string };
+
 const SUFFIX = ' | Six Paths';
 const defaultImage = { url: '/og.png', width: 1200, height: 630, alt: 'Six Paths. Real estate, development, management and consultation in Nigeria.' };
 
 /** Title, description, main address and share image for one page. */
-export function seo({ title, description, path, image = defaultImage, index = true }: { title: string; description: string; path: string; image?: typeof defaultImage; index?: boolean }): Metadata {
+export function seo({ title, description, path, image = defaultImage, index = true }: { title: string; description: string; path: string; image?: ShareImage; index?: boolean }): Metadata {
   const full = title + SUFFIX;
   return {
     title: { absolute: full },
@@ -76,8 +78,9 @@ export function listingText(l: Listing) {
 }
 
 /** The 1200 x 630 share image made from the listing's main photo by scripts/share-images.mjs. */
-export function shareImage(l: Listing) {
+export function shareImage(l: Listing): ShareImage | undefined {
   const cover = coverOf(l);
+  if (cover?.src.startsWith('/api/')) return { url: cover.src, alt: cover.alt };
   return cover ? { url: cover.src.replace('/photos/', '/share/').replace(/\.\w+$/, '.jpg'), width: 1200, height: 630, alt: cover.alt } : undefined;
 }
 

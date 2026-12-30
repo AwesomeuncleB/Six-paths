@@ -3,9 +3,12 @@ import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePl
 import { newReference, payMode } from './gateway';
 import { canPayMonth, listerShare, planNow } from './plans';
 import { hashCode, messenger, newCode } from './messenger';
-import { verifyEmail } from './emails';
+import { inviteEmail, verifyEmail } from './emails';
+import { adminMay, adminsFor, areaIds, areas, isSuper, type Area } from './access';
+import { hashPassword } from './auth';
 import { limit } from './limit';
 import { mask } from './lifecycle';
+import { MAX_PHOTOS, photoId } from './photos';
 import { seal, unseal } from './private';
 import { AppError } from './store';
 import { checkDefs, isVerified, requiredChecks, verificationProgress, verifyReason } from './verification';
@@ -17,6 +20,8 @@ const method = z.enum(['card', 'transfer', 'ussd', 'wallet']);
 const date = z.iso.date();
 const text = (max = 200) => z.string().trim().min(1).max(max);
 
+const photos = z.array(z.string().regex(photoId)).max(MAX_PHOTOS).optional();
+
 const listingInput = z.object({
   category: z.enum(categories.map(c => c.id) as [string, ...string[]]),
   title: text(), address: text(), area: text(80), city: z.enum(['Kaduna', 'Abuja', 'Lagos', 'Kano']),
@@ -24,6 +29,7 @@ const listingInput = z.object({
   size: z.number().min(0).max(1e7), description: z.string().trim().max(3000), amenities: z.array(text(60)).max(20),
   extraFee: z.number().min(0).max(1e10), deposit: z.number().min(0).max(1e10), maxGuests: z.number().int().min(0).max(50), detail: z.string().max(100),
   rooms: z.number().int().min(1).max(500).optional(),
+  photos,
   agentId: z.string().max(100).nullable().optional(),
 });
 
@@ -43,10 +49,14 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('confirmRepair'), id }),
   z.object({ type: z.literal('assignRepair'), id, repairerId: id, cost: z.number().min(0).max(1e9) }),
   z.object({ type: z.literal('createListing'), listing: listingInput }),
+  z.object({ type: z.literal('listingPhotos'), id, photos: photos.unwrap() }),
+  z.object({ type: z.literal('profilePhoto'), photo: z.string().regex(photoId).nullable() }),
   z.object({ type: z.literal('listingStatus'), id, status: z.enum(['Available', 'Occupied', 'Reserved', 'Sold', 'Under maintenance']) }),
   z.object({ type: z.literal('leadStatus'), id, status: z.enum(['New', 'Contacted', 'Closed']) }),
   z.object({ type: z.literal('payCommission'), id }),
   z.object({ type: z.literal('payRepair'), id }),
+  z.object({ type: z.literal('addAdmin'), name: text(100), email: z.string().trim().toLowerCase().email().max(200), access: z.array(z.enum(areaIds)).min(1) }),
+  z.object({ type: z.literal('adminAccess'), id, access: z.array(z.enum(areaIds)).min(1) }),
   z.object({ type: z.literal('userStatus'), id, status: z.enum(['Active', 'Suspended']) }),
   z.object({ type: z.literal('sendCode'), check: z.enum(['email', 'phone']) }),
   z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
@@ -57,12 +67,13 @@ export const actionSchema = z.discriminatedUnion('type', [
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
-/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `checkoutUrl` is Monnify's page, where the payer goes next. */
-export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string };
+/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `removed` lists photos that are no longer needed. `checkoutUrl` is Monnify's page, where the payer goes next. */
+export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string; removed?: string[] };
 
 function fail(m: string): never {
   throw new AppError(m);
 }
+const areaLabel = (id: Area) => areas.find(x => x.id === id)!.label;
 const uid = () => crypto.randomUUID().slice(0, 12);
 const nowIso = () => new Date().toISOString();
 const addMonths = (iso: string, months: number) => { const d = new Date(iso); d.setMonth(d.getMonth() + months); return d.toISOString(); };
@@ -90,8 +101,7 @@ function notify(s: Store, userId: string, text: string) {
   const extra = new Set(s.notices.filter(n => n.userId === userId).slice(100).map(n => n.id));
   if (extra.size) s.notices = s.notices.filter(n => !extra.has(n.id));
 }
-const admins = (s: Store) => s.users.filter(u => u.role === 'admin');
-const notifyAdmins = (s: Store, text: string) => admins(s).forEach(a => notify(s, a.id, text));
+const notifyAdmins = (s: Store, area: Area, text: string) => adminsFor(s, area).forEach(a => notify(s, a.id, text));
 
 /** How a card, transfer or USSD payment runs. Without it, the payment is a test payment. */
 export type Pay = { quote: true } | { quote?: false; reference: string; amount: number; method: PaymentMethod };
@@ -145,8 +155,9 @@ function need(user: User | null, ...roles: User['role'][]): User {
 
 /** Runs one action, and keeps a record of everything an admin changes. */
 export async function runAction(s: Store, userId: string | null, a: Action, pay?: Pay): Promise<ActionResult> {
-  const result = await perform(s, userId, a, pay);
   const user = s.users.find(u => u.id === userId);
+  if (user?.role === 'admin' && !adminMay(user, a.type)) fail('You do not have access to this. Ask the super admin.');
+  const result = await perform(s, userId, a, pay);
   if (user?.role !== 'admin' || result.failed || a.type === 'readNotices') return result;
   const about = 'id' in a ? s.listings.find(l => l.id === a.id)?.title ?? s.leads.find(l => l.id === a.id)?.name : a.type === 'createListing' ? s.listings[0].title : undefined;
   const more = a.type === 'payCommission' || a.type === 'payRepair' ? `${s.payments[0].label}, ${money(s.payments[0].amount)}.`
@@ -167,7 +178,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const l = getListing(s, a.listingId);
       s.leads.unshift({ id: uid(), listingId: l.id, name: a.name, email: a.email, phone: a.phone, message: a.message, status: 'New', createdAt: nowIso() });
       if (l.agentId) notify(s, l.agentId, `New enquiry from ${a.name} on ${l.title}.`);
-      notifyAdmins(s, `New enquiry from ${a.name} on ${l.title}.`);
+      notifyAdmins(s, 'listings', `New enquiry from ${a.name} on ${l.title}.`);
       return { message: 'Thanks. We will call you shortly.' };
     }
     case 'readNotices': {
@@ -188,7 +199,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         if (c?.status === 'Submitted') fail('We are already checking this.');
         const to = a.check === 'email' ? u.email : u.phone;
         setCheck(u, a.check, { status: 'Submitted', details: to });
-        notifyAdmins(s, `Contact ${u.name} on ${to} to confirm it, then approve it under Verification.`);
+        notifyAdmins(s, 'verification', `Contact ${u.name} on ${to} to confirm it, then approve it under Verification.`);
         return { message: `We will contact you on ${to} to confirm it.` };
       }
       const code = newCode();
@@ -222,7 +233,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (!requiredChecks(u).includes(a.check)) fail('This check is not needed for your account.');
       if (u.verification?.[a.check]?.status === 'Verified') fail('Already verified.');
       setCheck(u, a.check, { status: 'Submitted', details: a.check === 'id' ? await seal(a.details) : a.details, file: a.file, note: undefined });
-      notifyAdmins(s, `${u.name} sent "${checkDefs[a.check].label}" for review.`);
+      notifyAdmins(s, 'verification', `${u.name} sent "${checkDefs[a.check].label}" for review.`);
       return { message: 'Sent for review. We usually check documents within one working day.' };
     }
     case 'reviewCheck': {
@@ -260,7 +271,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       l.status = 'Occupied';
       addCommission(s, l, `${categories.find(c => c.id === l.category)!.short} lease`, l.price, 'Due');
       notify(s, u.id, `Welcome home! Your lease for ${l.address} runs until ${new Date(addMonths(start, 12)).toLocaleDateString('en-GB')}.`);
-      notifyAdmins(s, `${u.name} rented ${l.title} (${money(q.dueNow)} paid).`);
+      notifyAdmins(s, 'payouts', `${u.name} rented ${l.title} (${money(q.dueNow)} paid).`);
       return { message: `Payment confirmed. Your lease runs until ${new Date(addMonths(start, 12)).toLocaleDateString('en-GB')} and the space is now off the market.`, reference };
     }
     case 'renew': {
@@ -280,7 +291,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent renewal, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: lease.annualRent / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
       }
       addCommission(s, l, 'Lease renewal', lease.annualRent, 'Due');
-      notifyAdmins(s, `${u.name} renewed ${l.title}.`);
+      notifyAdmins(s, 'payouts', `${u.name} renewed ${l.title}.`);
       return { message: `Renewed. Your lease now runs until ${new Date(lease.end).toLocaleDateString('en-GB')}.`, reference };
     }
     case 'stay': {
@@ -308,7 +319,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       s.bookings.unshift({ id: uid(), listingId: l.id, userId: u.id, checkIn: new Date(a.checkIn).toISOString(), checkOut: new Date(a.checkOut).toISOString(), nights, guests: flow === 'shortlet' ? a.count : 0, rooms: flow === 'hotel' ? a.count : 1, total: q.total, paid: q.dueNow, status: full ? 'Confirmed' : 'Reserved', createdAt: nowIso() });
       addCommission(s, l, `${flow === 'hotel' ? 'Hotel' : 'Shortlet'}, ${nights} night${nights > 1 ? 's' : ''}`, l.price * nights * (flow === 'hotel' ? a.count : 1), full ? 'Due' : 'Pending');
       notify(s, u.id, `Booking ${full ? 'confirmed' : 'reserved'}: ${l.title}, ${nights} night${nights > 1 ? 's' : ''}.`);
-      notifyAdmins(s, `${u.name} booked ${l.title} for ${nights} night${nights > 1 ? 's' : ''}.`);
+      notifyAdmins(s, 'payouts', `${u.name} booked ${l.title} for ${nights} night${nights > 1 ? 's' : ''}.`);
       return { message: full ? 'Booking confirmed.' : 'Room reserved. Pay the balance before or at check-in.', reference };
     }
     case 'payBookingBalance': {
@@ -339,7 +350,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       s.purchases.unshift({ id: uid(), listingId: l.id, userId: u.id, plan: a.plan, total: l.price, schedule, status: plan.months ? 'In progress' : 'Completed', createdAt: start });
       l.status = plan.months ? 'Reserved' : 'Sold';
       addCommission(s, l, `${l.category === 'land' ? 'Land' : 'House'} sale${plan.months ? `, ${plan.months}-month plan` : ''}`, l.price, plan.months ? 'Pending' : 'Due');
-      notifyAdmins(s, `${u.name} ${plan.months ? 'started a payment plan for' : 'bought'} ${l.title}.`);
+      notifyAdmins(s, 'payouts', `${u.name} ${plan.months ? 'started a payment plan for' : 'bought'} ${l.title}.`);
       return { message: plan.months ? 'Deposit received. The property is reserved for you.' : 'Payment received. Title transfer has started.', reference };
     }
     case 'payInstallment': {
@@ -373,7 +384,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const l = getListing(s, a.listingId);
       if (u.role === 'tenant' && !s.leases.some(x => x.listingId === l.id && x.tenantId === u.id && x.status === 'Active')) fail('You can only report repairs for a property you rent.');
       s.repairs.unshift({ id: uid(), listingId: l.id, reportedBy: u.id, category: a.category, urgency: a.urgency, description: a.description, status: 'Reported', repairerId: null, scheduledFor: '', cost: 0, payout: 'Not due', createdAt: nowIso(), history: [{ status: 'Reported', date: nowIso() }] });
-      notifyAdmins(s, `${a.urgency === 'Urgent' ? 'URGENT: ' : ''}${a.category} repair reported at ${l.address}.`);
+      notifyAdmins(s, 'repairs', `${a.urgency === 'Urgent' ? 'URGENT: ' : ''}${a.category} repair reported at ${l.address}.`);
       return { message: 'Repair reported. We will assign a repairer shortly.' };
     }
     case 'assignRepair': {
@@ -394,10 +405,10 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const allowed: Record<string, string[]> = { Assigned: ['Accepted', 'Declined'], Accepted: ['In progress'], 'In progress': ['Completed'] };
       if (!allowed[r.status]?.includes(a.to)) fail('This job has changed. Refresh and try again.');
       if (a.to === 'Accepted') { if (!a.scheduledFor) fail('Pick a visit date.'); r.scheduledFor = new Date(a.scheduledFor!).toISOString(); }
-      if (a.to === 'Declined') { r.repairerId = null; notifyAdmins(s, `${u.name} declined a ${r.category.toLowerCase()} job. Reassign it.`); }
+      if (a.to === 'Declined') { r.repairerId = null; notifyAdmins(s, 'repairs', `${u.name} declined a ${r.category.toLowerCase()} job. Reassign it.`); }
       r.status = a.to; r.history.push({ status: a.to, date: nowIso() });
       if (a.to === 'Accepted') notify(s, r.reportedBy, `${u.name} will visit on ${new Date(r.scheduledFor).toLocaleDateString('en-GB')} for your ${r.category.toLowerCase()} repair.`);
-      if (a.to === 'Completed') { notify(s, r.reportedBy, `${u.name} marked your ${r.category.toLowerCase()} repair complete. Please confirm.`); notifyAdmins(s, `${u.name} completed a ${r.category.toLowerCase()} job.`); }
+      if (a.to === 'Completed') { notify(s, r.reportedBy, `${u.name} marked your ${r.category.toLowerCase()} repair complete. Please confirm.`); notifyAdmins(s, 'repairs', `${u.name} completed a ${r.category.toLowerCase()} job.`); }
       return { message: `Job ${a.to.toLowerCase()}.` };
     }
     case 'confirmRepair': {
@@ -439,8 +450,23 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         status: u.role === 'agent' ? 'Pending approval' : 'Available', featured: false, createdAt: nowIso(),
       };
       s.listings.unshift(l);
-      if (u.role === 'agent') notifyAdmins(s, `${u.name} submitted "${l.title}" for approval.`);
+      if (u.role === 'agent') notifyAdmins(s, 'listings', `${u.name} submitted "${l.title}" for approval.`);
       return { message: u.role === 'agent' ? 'Submitted. Six Paths will review it shortly.' : 'Listing published.' };
+    }
+    case 'listingPhotos': {
+      const u = need(user, 'agent', 'admin');
+      const l = getListing(s, a.id);
+      if (u.role === 'agent' && l.agentId !== u.id) fail('Listing not found.');
+      const removed = (l.photos ?? []).filter(p => !a.photos.includes(p));
+      l.photos = [...new Set(a.photos)];
+      if (u.role === 'agent' && l.status !== 'Pending approval') notifyAdmins(s, 'listings', `${u.name} changed the photos of ${l.title}.`);
+      return { message: 'Photos saved.', removed };
+    }
+    case 'profilePhoto': {
+      const u = user ?? fail('Please sign in first.');
+      const removed = u.photo && u.photo !== a.photo ? [u.photo] : [];
+      u.photo = a.photo ?? undefined;
+      return { message: a.photo ? 'Profile photo saved.' : 'Profile photo removed.', removed };
     }
     case 'listingStatus': {
       need(user, 'admin');
@@ -459,10 +485,30 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       lead.status = a.status;
       return { message: 'Updated.' };
     }
+    case 'addAdmin': {
+      need(user, 'admin');
+      if (s.users.some(x => x.email.toLowerCase() === a.email)) fail('An account with this email already exists. Use another email for this admin.');
+      const access = [...new Set(a.access)];
+      // Nobody knows this password. The new admin sets their own with a code from their email.
+      const { hash, salt } = await hashPassword(crypto.randomUUID() + crypto.randomUUID());
+      s.users.push({ id: 'u-' + crypto.randomUUID().slice(0, 10), name: a.name, email: a.email, phone: '', role: 'admin', access, status: 'Active', passwordHash: hash, salt, wallet: 0, createdAt: nowIso() });
+      const sent = await messenger.send({ channel: 'email', to: a.email, ...inviteEmail(a.name, access.map(areaLabel)) });
+      if (!sent.ok) fail(sent.error);
+      return { message: messenger.simulated('email') ? `${a.name} is added. No email was sent, because email is not set up. Ask them to use "Forgot password" on the sign-in page.` : `${a.name} is added. We sent an invitation to ${a.email}.` };
+    }
+    case 'adminAccess': {
+      need(user, 'admin');
+      const target = s.users.find(x => x.id === a.id && x.role === 'admin') ?? fail('Admin not found.');
+      if (isSuper(target)) fail('A super admin always has full access.');
+      target.access = [...new Set(a.access)];
+      notify(s, target.id, `Your access changed. You can now open: ${target.access.map(areaLabel).join(', ')}.`);
+      return { message: `${target.name} can now open: ${target.access.map(areaLabel).join(', ')}.` };
+    }
     case 'userStatus': {
       const u = need(user, 'admin');
       const target = s.users.find(x => x.id === a.id) ?? fail('User not found.');
       if (target.id === u.id) fail('You cannot change your own account.');
+      if (target.role === 'admin' && (!isSuper(u) || isSuper(target))) fail('You cannot change this account.');
       target.status = a.status;
       notify(s, target.id, a.status === 'Active' ? 'Your account is approved. Welcome to Six Paths.' : 'Your account has been suspended. Contact support.');
       return { message: `${target.name} is now ${a.status.toLowerCase()}.` };
@@ -480,7 +526,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       u.subscription = { paidUntil };
       const day = new Date(paidUntil).toLocaleDateString('en-GB');
       notify(s, u.id, `Your monthly plan is paid until ${day}.`);
-      notifyAdmins(s, `${u.name} paid ${money(fee)} for the monthly plan.`);
+      notifyAdmins(s, 'payouts', `${u.name} paid ${money(fee)} for the monthly plan.`);
       return { message: `Your monthly plan is paid until ${day}.`, reference };
     }
     case 'settings': {

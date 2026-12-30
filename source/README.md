@@ -30,7 +30,7 @@ Email and phone use 6-digit codes that expire after 10 minutes, one code a minut
 
 ## Photos
 
-Listing photos are free stock images in `public/photos`, with sources in `../IMAGE_CREDITS.md`. `lib/listing-photos.ts` links each photo to its listing. A listing with no photo shows a house icon. Replace the stock photos with real photos of each property before launch.
+Listing photos are free stock images in `public/photos`, with sources in `../IMAGE_CREDITS.md`. `lib/listing-photos.ts` links each photo to its listing. Agents, owners and admins upload photos when they add a listing, or later from the listing in their dashboard. The browser makes each photo smaller first. Photos are saved in the same database as the rest (`lib/photo-store.ts`), and `/api/photos/[id]` shows them. Everybody can add a profile photo from their name in the dashboard menu. A listing with no photo shows a house icon. Replace the stock photos with real photos of each property before launch.
 
 ## Addresses and search engines
 
@@ -56,6 +56,8 @@ Sign-up creates client, agent, property owner or repairer accounts. Repairers ne
 - Demo accounts and sample listings show only on a local copy (`lib/demo.ts`). A hosted site starts empty. Set `DEMO_DATA=on` to bring them back on a test site.
 - Admins with a real account also need a 6-digit code from their email at sign-in, once Resend is connected.
 - Admin sign-ins and changes are listed in Settings, Admin activity.
+- The first admin is the super admin: they change settings, see admin activity, and add sub-admins under Team. Each sub-admin can open only the areas they were given (`lib/access.ts`).
+- Set `ADMIN_HOST` to give admins their own address (`lib/hosts.ts`, `proxy.ts`). Admins then sign in only there, and other people only on the main site.
 - Signing out ends the session on the server.
 - One visitor can send 10 enquiries and create 10 accounts in an hour (`lib/limit.ts`).
 - ID numbers are encrypted while they wait for review. After the decision only the last 4 characters are kept.

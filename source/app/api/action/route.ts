@@ -3,6 +3,8 @@ import { actionSchema, runAction } from '@/lib/actions';
 import { limitVisitor, visitorOf } from '@/lib/limit';
 import { readSession, userOf } from '@/lib/auth';
 import { needsCheckout, startPayment } from '@/lib/payments';
+import { deletePhoto } from '@/lib/photo-store';
+import { usedPhotos } from '@/lib/photos';
 import { siteOrigin } from '@/lib/origin';
 import { AppError, getStore, updateStore } from '@/lib/store';
 
@@ -19,7 +21,12 @@ export async function POST(request: Request) {
         return runAction(s, userOf(s, session)?.id ?? null, action);
       });
     if (result.failed) return Response.json({ error: result.message }, { status: 400 });
-    return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
+    const { removed, ...reply } = result;
+    if (removed?.length) {
+      const used = usedPhotos(await getStore());
+      await Promise.all(removed.filter(id => !used.has(id)).map(deletePhoto)).catch(e => console.error('Old photo was not deleted', e));
+    }
+    return Response.json(reply, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     if (error instanceof z.ZodError) return Response.json({ error: 'Check the form fields and try again.' }, { status: 400 });
     if (error instanceof AppError) return Response.json({ error: error.message }, { status: 400 });

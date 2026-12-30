@@ -11,10 +11,23 @@ const input = 'focus-ring mt-1 h-11 w-full rounded-input border border-line-inpu
 const label = 'block text-sm font-semibold';
 const link = 'focus-ring rounded-input text-gold-dark underline underline-offset-4 hover:text-text';
 
+/** Two clear choices at the top of both screens: people with an account, and new people. */
+function AuthSwitch({ on, next }: { on: 'signin' | 'signup'; next: string }) {
+  const q = next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : '';
+  const tab = 'focus-ring flex min-h-11 flex-1 items-center justify-center rounded-input px-3 text-sm font-semibold text-text-muted transition-colors hover:text-text aria-[current=page]:bg-surface aria-[current=page]:text-text aria-[current=page]:shadow-float';
+  return (
+    <nav aria-label="Account" className="mb-8 flex gap-1 rounded-card bg-cream-2 p-1">
+      <Link href={`/signin${q}`} aria-current={on === 'signin' ? 'page' : undefined} className={tab}>I have an account</Link>
+      <Link href={`/signup${q}`} aria-current={on === 'signup' ? 'page' : undefined} className={tab}>I am new here</Link>
+    </nav>
+  );
+}
+
 /** The frame that sign in, create account and reset password share. */
-function AuthPage({ title, text, children, foot }: { title: string; text: string; children: React.ReactNode; foot?: React.ReactNode }) {
+function AuthPage({ title, text, children, foot, top }: { title: string; text: string; children: React.ReactNode; foot?: React.ReactNode; top?: React.ReactNode }) {
   return (
     <>
+      {top}
       <h1 className="text-3xl font-semibold">{title}</h1>
       <p className="mt-2 text-text-muted">{text}</p>
       {children}
@@ -53,7 +66,12 @@ function useSubmit() {
   const [busy, setBusy] = useState('');
   async function send(url: string, body: object, done: (reply: { needCode?: boolean }) => void, key = 'form') {
     setBusy(key); setError('');
-    try { done(await postJson(url, body)); } catch (e) {
+    try {
+      const reply = await postJson<{ needCode?: boolean; go?: string }>(url, body);
+      // The account belongs to the other address: the admin site, or the main one.
+      if (reply.go) return window.location.assign(reply.go);
+      done(reply);
+    } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
       setBusy('');
     }
@@ -61,7 +79,7 @@ function useSubmit() {
   return { error, setError, busy, setBusy, send };
 }
 
-export function SignInForm({ demo, demoPassword }: { demo: { email: string; label: string; name: string }[]; demoPassword: string }) {
+export function SignInForm({ demo, demoPassword, team = false }: { demo: { email: string; label: string; name: string }[]; demoPassword: string; team?: boolean }) {
   const router = useRouter();
   const next = safeNext(useSearchParams().get('next'));
   const [email, setEmail] = useState('');
@@ -85,8 +103,8 @@ export function SignInForm({ demo, demoPassword }: { demo: { email: string; labe
   );
 
   return (
-    <AuthPage title="Sign in" text="Use your Six Paths account."
-      foot={<>New to Six Paths? <Link href={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className={link}>Create an account</Link></>}>
+    <AuthPage title={team ? 'Team sign-in' : 'Welcome back'} text={team ? 'For Six Paths admins only.' : 'Sign in to your Six Paths account.'} top={!team && <AuthSwitch on="signin" next={next} />}
+      foot={!team && <>New to Six Paths? <Link href={`/signup${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className={link}>Create an account</Link></>}>
       <form className="mt-8 space-y-4" onSubmit={e => { e.preventDefault(); signIn(email, password); }}>
         <label className={label}>Email<input className={input} name="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
         <PasswordField name="Password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} extra={<Link href="/forgot-password" className={`text-sm ${link}`}>Forgot password?</Link>} />
@@ -166,7 +184,7 @@ export function SignUpForm() {
   }
 
   return (
-    <AuthPage title="Create your account" text="It takes less than a minute."
+    <AuthPage title="Create your account" text="It takes less than a minute." top={<AuthSwitch on="signup" next={next === '/dashboard' && ['agent', 'owner'].includes(params.get('role') ?? '') ? '/dashboard?tab=listings' : next} />}
       foot={<>Already have an account? <Link href={`/signin${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`} className={link}>Sign in</Link></>}>
       <form className="mt-8 space-y-4" onSubmit={submit}>
         <fieldset>
@@ -200,6 +218,7 @@ export function SignUpForm() {
           repairer: 'Repairer accounts are reviewed by Six Paths. We will verify your email, phone, ID and address before you take jobs.',
         }[f.role as 'tenant']}</p>
         {error && <FormError>{error}</FormError>}
+        {/already exists/.test(error) && <Button asChild variant="outline" className="w-full"><Link href={`/signin${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`}>Sign in to my account</Link></Button>}
         <Button type="submit" className="w-full" loading={!!busy}>Create account</Button>
       </form>
     </AuthPage>

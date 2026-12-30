@@ -1,3 +1,4 @@
+import type { Area } from './access';
 import type { Action } from './actions';
 
 export type Role = 'tenant' | 'agent' | 'repairer' | 'admin';
@@ -23,6 +24,8 @@ export type Listing = {
   /** Floor area in m², or plot area for land. */
   size: number;
   image: string;
+  /** IDs of uploaded photos, main photo first. */
+  photos?: string[];
   amenities: string[];
   description: string;
   status: ListingStatus;
@@ -60,6 +63,10 @@ export type User = {
   trade?: string;
   rating?: number;
   createdAt: string;
+  /** Admins only: the areas a sub-admin can use. Not set means super admin. */
+  access?: Area[];
+  /** ID of the uploaded profile photo. */
+  photo?: string;
   /** Sign-in protection. Never sent to the browser. */
   security?: {
     /** Wrong passwords in a row, and when sign-in opens again after too many. */

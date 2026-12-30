@@ -58,7 +58,7 @@ Facts and decisions that the redesign needs. Nothing here is guessed in the site
 
 18. All photos are stock photos from Unsplash. They do not show the real properties. Real photos are needed before launch.
 19. The home page banner and two listing covers are 3D renders. The house in the owner section is one too. The banner house is not in Nigeria. Do you have a photo of a Six Paths property for the banner?
-20. A new listing now shows a house icon until it has a photo. Before, the site gave it a random stock photo. The site has no photo upload yet. When do you want it?
+20. A new listing now shows a house icon until it has a photo. Before, the site gave it a random stock photo. Agents, owners and admins can now upload photos.
 
 ## Choices that replace the brief (your request of 20 December 2026)
 

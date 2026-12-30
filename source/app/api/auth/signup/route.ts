@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { z } from 'zod';
+import { adminsFor } from '@/lib/access';
 import { MIN_PASSWORD, normalizePhone } from '@/lib/account';
 import { hashPassword, setSession } from '@/lib/auth';
 import { isDemo } from '@/lib/demo';
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
       };
       s.users.push(u);
       const roleName = { tenant: 'client', agent: 'agent', owner: 'property owner', repairer: 'repairer' }[input.role];
-      s.users.filter(a => a.role === 'admin').forEach(a => s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId: a.id, text: `New ${roleName} account: ${u.name}${u.status === 'Pending' ? ' (needs approval)' : ''}.`, date: u.createdAt, read: false }));
+      adminsFor(s, 'people').forEach(a => s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId: a.id, text: `New ${roleName} account: ${u.name}${u.status === 'Pending' ? ' (needs approval)' : ''}.`, date: u.createdAt, read: false }));
       return u;
     });
     await setSession(user.id);

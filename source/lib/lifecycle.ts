@@ -1,3 +1,4 @@
+import { adminsFor } from './access';
 import { demoData, removeDemo } from './demo';
 import type { Store } from './types';
 
@@ -22,7 +23,7 @@ export function settle(s: Store, now = new Date().toISOString()): boolean {
     const say = (userId: string, text: string) =>
       s.notices.unshift({ id: crypto.randomUUID().slice(0, 12), userId, text, date: now, read: false });
     say(lease.tenantId, `Your lease at ${l?.address ?? 'your property'} has ended.`);
-    s.users.filter(u => u.role === 'admin').forEach(u => say(u.id, `${l?.title ?? 'A space'} is back on the market after its lease ended.`));
+    adminsFor(s, 'listings').forEach(u => say(u.id, `${l?.title ?? 'A space'} is back on the market after its lease ended.`));
   }
   for (const u of s.users) {
     // ID numbers are not needed after the decision.

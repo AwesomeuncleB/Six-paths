@@ -10,9 +10,10 @@ import { postJson } from '@/lib/client';
 import { categories } from '@/lib/catalog';
 import type { Role } from '@/lib/types';
 import { browsePath, typeFromSlug } from '@/lib/urls';
+import { Avatar } from './avatar';
 import { Logo } from './logo';
 
-export function SiteHeader({ user }: { user: { name: string; role: Role } | null }) {
+export function SiteHeader({ user }: { user: { name: string; role: Role; photo?: string } | null }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const path = usePathname();
@@ -47,13 +48,13 @@ export function SiteHeader({ user }: { user: { name: string; role: Role } | null
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          {!user && <Link href="/signin" className="focus-ring hidden min-h-11 items-center rounded-input px-3 text-nav transition-colors hover:text-gold-dark sm:flex">Sign in</Link>}
+          {!user && <Link href="/signin" className="focus-ring flex min-h-11 items-center rounded-input px-3 text-nav transition-colors hover:text-gold-dark">Sign in</Link>}
           {listHref && <Button asChild className="hidden sm:inline-flex"><Link href={listHref}>List a property</Link></Button>}
           {user && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="hidden font-normal sm:inline-flex" aria-label={`Account menu for ${user.name}`}>
-                  <CircleUser strokeWidth={1.5} /><span className="max-w-32 truncate">{user.name.split(' ')[0]}</span><ChevronDown strokeWidth={1.5} />
+                  {user.photo ? <Avatar name={user.name} photo={user.photo} size={24} /> : <CircleUser strokeWidth={1.5} />}<span className="max-w-32 truncate">{user.name.split(' ')[0]}</span><ChevronDown strokeWidth={1.5} />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" sideOffset={8} className="w-56">

@@ -4,7 +4,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Bell, ExternalLink, KeyRound, LogOut, Menu, X, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Avatar } from '@/components/site/avatar';
 import { Logo } from '@/components/site/logo';
+import { ProfileDialog } from './profile';
 import { shortDate } from '@/lib/catalog';
 import { postJson, useAction } from '@/lib/client';
 import type { Notice, PublicUser } from '@/lib/types';
@@ -27,7 +29,9 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
   const router = useRouter();
   const [menu, setMenu] = useState(false);
   const [bell, setBell] = useState(false);
+  const [profile, setProfile] = useState(false);
   const { run, busy } = useAction();
+  const role = user.role === 'admin' ? (user.access ? 'Admin' : 'Super admin') : roleLabel[user.role];
   const unread = notices.filter(n => !n.read).length;
 
   async function signOut() {
@@ -54,14 +58,18 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
       <div className="px-2 pt-1"><Logo size="sm" /></div>
       {nav}
       <div className="mt-auto space-y-1">
-        <Link href="/properties" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><ExternalLink className="size-4" />Browse listings</Link>
+        {/* A full page load, because for admins the site can be at another address. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/properties" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><ExternalLink className="size-4" />Browse listings</a>
         <Link href="/forgot-password" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white"><KeyRound className="size-4" />Change password</Link>
-        <div className="flex items-center gap-3 rounded-xl border border-white/10 p-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold text-xs font-bold text-ink">{user.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</span>
+        <div className="flex items-center gap-1 rounded-xl border border-white/10 p-1.5">
+          <button onClick={() => { setMenu(false); setProfile(true); }} aria-label="Open your profile" className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left hover:bg-white/5">
+          <Avatar name={user.name} photo={user.photo} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-white">{user.name}</span>
-            <span className="block truncate text-xs text-white/50">{roleLabel[user.role]}</span>
+            <span className="block truncate text-xs text-white/50">{role}</span>
           </span>
+          </button>
           <button onClick={signOut} className="rounded-md p-1.5 text-white/60 hover:bg-white/10 hover:text-white" aria-label="Sign out" title="Sign out"><LogOut className="size-4" /></button>
         </div>
       </div>
@@ -92,6 +100,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
         </header>
         <main id="main" className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">{children}</main>
       </div>
+      <ProfileDialog user={user} role={role} open={profile} onClose={() => setProfile(false)} />
       <Dialog open={bell} onOpenChange={setBell}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>

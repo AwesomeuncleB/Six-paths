@@ -1,11 +1,13 @@
 'use client';
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { BadgeCheck, Banknote, Building2, CalendarClock, Coins, Home, LayoutGrid, Plus, Settings2, ShieldCheck, Users, Wrench } from 'lucide-react';
+import { BadgeCheck, Banknote, Building2, CalendarClock, Coins, Home, LayoutGrid, Plus, Settings2, ShieldCheck, UserCog, Users, Wrench } from 'lucide-react';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { ListingForm } from './agent';
 import { ListingSheet, useListingParam } from './listing-sheet';
+import { TeamPanel } from './team';
 import { VerificationQueue } from './verify';
+import { canOpen, type Area } from '@/lib/access';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, compactMoney, daysBetween, flowOf, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
@@ -37,15 +39,18 @@ export function AdminDashboard({ view }: { view: AdminView }) {
 
   const byCategory = categories.map(c => ({ name: c.short, value: income.filter(p => p.listingId && listing(p.listingId)?.category === c.id).reduce((s, p) => s + p.amount, 0) }));
 
-  const items: NavItem[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutGrid },
-    { id: 'listings', label: 'Listings', icon: Building2, badge: pendingListings.length },
-    { id: 'repairs', label: 'Repairs', icon: Wrench, badge: view.repairs.filter(r => ['Reported', 'Declined', 'Completed'].includes(r.status)).length },
-    { id: 'payouts', label: 'Payouts', icon: Banknote, badge: commissionsDue.length + repairPayouts.length },
-    { id: 'people', label: 'People', icon: Users, badge: pendingUsers.length },
-    { id: 'verification', label: 'Verification', icon: BadgeCheck, badge: view.users.reduce((t, u) => t + Object.values(u.verification ?? {}).filter(c => c?.status === 'Submitted').length, 0) },
-    { id: 'settings', label: 'Settings', icon: Settings2 },
+  const can = (area: Area) => canOpen(view.user, area);
+  const all: (NavItem & { show: boolean })[] = [
+    { show: can('payouts'), id: 'overview', label: 'Overview', icon: LayoutGrid },
+    { show: can('listings'), id: 'listings', label: 'Listings', icon: Building2, badge: pendingListings.length + view.leads.filter(l => l.status === 'New').length },
+    { show: can('repairs'), id: 'repairs', label: 'Repairs', icon: Wrench, badge: view.repairs.filter(r => ['Reported', 'Declined', 'Completed'].includes(r.status)).length },
+    { show: can('payouts'), id: 'payouts', label: 'Payouts', icon: Banknote, badge: commissionsDue.length + repairPayouts.length },
+    { show: can('people'), id: 'people', label: 'People', icon: Users, badge: pendingUsers.length },
+    { show: can('verification'), id: 'verification', label: 'Verification', icon: BadgeCheck, badge: view.users.reduce((t, u) => t + Object.values(u.verification ?? {}).filter(c => c?.status === 'Submitted').length, 0) },
+    { show: view.boss, id: 'team', label: 'Team', icon: UserCog },
+    { show: view.boss, id: 'settings', label: 'Settings', icon: Settings2 },
   ];
+  const items = all.filter(i => i.show);
   const [tab, setTab] = useTab(items);
   const [adding, setAdding] = useState(false);
   const [assign, setAssign] = useState<{ id: string; repairerId: string; cost: number } | null>(null);
@@ -56,7 +61,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
   return (
     <Shell user={view.user} notices={view.notices} items={items} tab={tab} setTab={setTab}
       title={items.find(i => i.id === tab)!.label} subtitle="Six Paths operations"
-      actions={<SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>}>
+      actions={can('listings') && <SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>}>
 
       {tab === 'overview' && <>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -67,8 +72,8 @@ export function AdminDashboard({ view }: { view: AdminView }) {
         </div>
         {(pendingListings.length > 0 || pendingUsers.length > 0 || commissionsDue.length + repairPayouts.length > 0) && (
           <div className="flex flex-wrap gap-2">
-            {pendingListings.length > 0 && <button onClick={() => setTab('listings')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingListings.length} listing{pendingListings.length > 1 ? 's' : ''} to approve</button>}
-            {pendingUsers.length > 0 && <button onClick={() => setTab('people')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingUsers.length} account{pendingUsers.length > 1 ? 's' : ''} to review</button>}
+            {can('listings') && pendingListings.length > 0 && <button onClick={() => setTab('listings')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingListings.length} listing{pendingListings.length > 1 ? 's' : ''} to approve</button>}
+            {can('people') && pendingUsers.length > 0 && <button onClick={() => setTab('people')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingUsers.length} account{pendingUsers.length > 1 ? 's' : ''} to review</button>}
             {commissionsDue.length + repairPayouts.length > 0 && <button onClick={() => setTab('payouts')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{commissionsDue.length + repairPayouts.length} payouts due</button>}
           </div>
         )}
@@ -123,6 +128,11 @@ export function AdminDashboard({ view }: { view: AdminView }) {
                 {['Available', 'Occupied', 'Reserved', 'Sold', 'Under maintenance'].map(s => <option key={s}>{s}</option>)}
               </select>])} />
         </Panel>
+        <Panel title="Enquiries" description="Questions and inspection requests from the site.">
+          <Table head={['Date', 'Name', 'Contact', 'Listing', 'Message', 'Status']} empty="No enquiries yet."
+            rows={view.leads.map(l => [shortDate(l.createdAt), <span key="n" className="font-medium">{l.name}</span>, <span key="c" className="text-xs">{l.phone}<br />{l.email}</span>, listing(l.listingId)?.title ?? 'Removed listing', <span key="m" className="block max-w-[260px] whitespace-pre-wrap break-words text-xs">{l.message}</span>,
+              <select key="s" aria-label={`Status of the enquiry from ${l.name}`} disabled={busy} value={l.status} onChange={e => run({ type: 'leadStatus', id: l.id, status: e.target.value as 'New' })} className="h-8 rounded-lg border border-input bg-card px-2 text-xs">{['New', 'Contacted', 'Closed'].map(x => <option key={x}>{x}</option>)}</select>])} />
+        </Panel>
       </>}
 
       {tab === 'repairs' && (
@@ -132,7 +142,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
               user(r.repairerId)?.name ?? 'Not assigned', r.cost ? <span key="c" className="tabular">{money(r.cost)}</span> : 'Not set', <StatusPill key="s" status={r.status} />,
               ['Reported', 'Declined'].includes(r.status) ? <SmallButton key="a" onClick={() => assignRepair(r)}>Assign</SmallButton>
                 : r.status === 'Completed' ? <SmallButton key="a" disabled={busy} onClick={() => run({ type: 'confirmRepair', id: r.id })}>Confirm</SmallButton>
-                  : r.payout === 'Due' ? <SmallButton key="a" disabled={busy} onClick={() => run({ type: 'payRepair', id: r.id })}>Pay {money(net(r.cost))}</SmallButton> : null])} />
+                  : r.payout === 'Due' && can('payouts') ? <SmallButton key="a" disabled={busy} onClick={() => run({ type: 'payRepair', id: r.id })}>Pay {money(net(r.cost))}</SmallButton> : null])} />
         </Panel>
       )}
 
@@ -156,8 +166,8 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       {tab === 'people' && (
         <Panel title="Accounts" description="Approve new repairers, or suspend an account.">
           <Table head={['Name', 'Role', 'Email', 'Phone', 'Status', '']} empty="No accounts."
-            rows={view.users.map(u => [<span key="n" className="font-medium">{u.name}</span>, <span key="r" className="capitalize">{u.role === 'tenant' ? 'Client' : u.role}{u.trade ? ` · ${u.trade}` : ''}{u.role === 'agent' && <span className="block text-xs normal-case text-muted-foreground">{planNow(u) === 'monthly' ? `Monthly plan until ${shortDate(u.subscription!.paidUntil)}` : 'Percentage plan'}</span>}</span>, u.email, u.phone, <StatusPill key="s" status={u.status} />,
-              u.id === view.user.id ? null : u.status === 'Active' ? <SmallButton key="b" variant="outline" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Suspended' })}>Suspend</SmallButton>
+            rows={view.users.filter(u => u.role !== 'admin').map(u => [<span key="n" className="font-medium">{u.name}</span>, <span key="r" className="capitalize">{u.role === 'tenant' ? 'Client' : u.role}{u.trade ? ` · ${u.trade}` : ''}{u.role === 'agent' && <span className="block text-xs normal-case text-muted-foreground">{planNow(u) === 'monthly' ? `Monthly plan until ${shortDate(u.subscription!.paidUntil)}` : 'Percentage plan'}</span>}</span>, u.email, u.phone, <StatusPill key="s" status={u.status} />,
+              u.status === 'Active' ? <SmallButton key="b" variant="outline" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Suspended' })}>Suspend</SmallButton>
                 : <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Active' })}>{u.status === 'Pending' ? 'Approve' : 'Reactivate'}</SmallButton>])} />
         </Panel>
       )}
@@ -195,6 +205,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
           <SmallButton disabled={busy || !assign.repairerId} onClick={async () => { if (await run({ type: 'assignRepair', ...assign })) setAssign(null); }}>Assign job</SmallButton>
         </>}
       </Modal>
+      {tab === 'team' && <TeamPanel admins={view.users.filter(u => u.role === 'admin')} me={view.user.id} />}
       {tab === 'verification' && <VerificationQueue users={view.users} />}
 
       <ListingSheet listing={opened} onClose={closeListing} facts={opened ? [
@@ -202,10 +213,10 @@ export function AdminDashboard({ view }: { view: AdminView }) {
         ['Enquiries', `${view.leads.filter(x => x.listingId === opened.id && x.status === 'New').length} new, ${view.leads.filter(x => x.listingId === opened.id).length} in total`],
         [openBuyer ? 'Buyer' : 'Tenant', user(openLease?.tenantId ?? openBuyer?.userId ?? null)?.name ?? 'None yet'],
         ['Occupied until', openLease ? shortDate(openLease.end) : 'Not set'],
-        ['Income from it', money(view.allPayments.filter(p => p.listingId === opened.id && !['commission-payout', 'repair-payout'].includes(p.kind)).reduce((t, p) => t + p.amount, 0))],
-        ['Six Paths commission', money(view.commissions.filter(c => c.listingId === opened.id && c.status !== 'Pending').reduce((t, c) => t + c.companyAmount, 0))],
+        ...(can('payouts') ? [['Income from it', money(view.allPayments.filter(p => p.listingId === opened.id && !['commission-payout', 'repair-payout'].includes(p.kind)).reduce((t, p) => t + p.amount, 0))],
+        ['Six Paths commission', money(view.commissions.filter(c => c.listingId === opened.id && c.status !== 'Pending').reduce((t, c) => t + c.companyAmount, 0))]] as [string, string][] : []),
       ] : []}>
-        {opened?.status === 'Pending approval' && <div className="mt-4"><SmallButton disabled={busy} onClick={() => run({ type: 'listingStatus', id: opened.id, status: 'Available' })}><ShieldCheck className="size-3.5" />Approve listing</SmallButton></div>}
+        {can('listings') && opened?.status === 'Pending approval' && <div className="mt-4"><SmallButton disabled={busy} onClick={() => run({ type: 'listingStatus', id: opened.id, status: 'Available' })}><ShieldCheck className="size-3.5" />Approve listing</SmallButton></div>}
       </ListingSheet>
     </Shell>
   );

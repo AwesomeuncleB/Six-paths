@@ -1,4 +1,5 @@
 import { company } from './company';
+import { adminUrl } from './hosts';
 import { siteUrl } from './seo';
 import type { User } from './types';
 import { checkDefs, requiredChecks } from './verification';
@@ -14,7 +15,8 @@ type Content = {
   body: string[];
   code?: string;
   steps?: { title: string; items: string[] };
-  button?: { label: string; path: string };
+  /** `base` is for the admin address, which can differ from the site. */
+  button?: { label: string; path: string; base?: string };
   note?: string;
 };
 
@@ -23,7 +25,7 @@ const p = (s: string, style = '') => `<p style="margin:0 0 16px;font-size:16px;l
 
 /** Email apps ignore style sheets and flexible layouts, so this uses tables and inline styles. The colours match app/tokens.css. */
 function build({ subject, preview, title, body, code, steps, button, note }: Content): Email {
-  const url = button && `${siteUrl}${button.path}`;
+  const url = button && `${button.base ?? siteUrl}${button.path}`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#f8f5ee;font-family:Inter,Arial,sans-serif">
@@ -60,6 +62,13 @@ export const resetEmail = (code: string) => build({
 export const adminCodeEmail = (code: string) => build({
   subject: 'Your Six Paths admin code', preview: `Your sign-in code is inside. ${minutes}`, title: 'Admin sign-in', body: [`Enter this code to finish signing in. ${minutes}`], code,
   note: 'If you did not sign in, somebody knows your password. Reset it now.',
+});
+
+export const inviteEmail = (name: string, access: string[]) => build({
+  subject: 'You are now on the Six Paths team', preview: 'Set your password to start.', title: 'You are now an admin', body: [`${name}, the super admin added you to the Six Paths team. You can open: ${access.join(', ')}.`],
+  steps: { title: 'How to start', items: ['Open the page below and enter this email address.', 'Enter the code that we send you.', 'Choose a password.'] },
+  button: { label: 'Set my password', path: '/forgot-password', base: adminUrl() },
+  note: 'If you did not expect this, ignore this email.',
 });
 
 export function welcomeEmail(u: Pick<User, 'name' | 'role' | 'lister'>) {

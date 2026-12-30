@@ -5,6 +5,7 @@ import { VerificationPanel, VerifyBanner } from './verify';
 import { PlanPanel } from './plan';
 import { listerShare, planNow } from '@/lib/plans';
 import { verificationProgress } from '@/lib/verification';
+import { PhotoPicker } from './photo-picker';
 import { ListingSheet, useListingParam } from './listing-sheet';
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
@@ -139,8 +140,9 @@ function CommissionBar({ earned, due, pending }: { earned: number; due: number; 
 
 export function ListingForm({ open, onClose, agents }: { open: boolean; onClose: () => void; agents?: { id: string; name: string }[] }) {
   const { run, busy } = useAction();
-  const blank = { category: 'house-rent' as Category, title: '', address: '', area: '', city: 'Kaduna', price: 0, beds: 0, baths: 0, size: 0, description: '', amenities: '', extraFee: 0, deposit: 0, maxGuests: 0, rooms: 0, detail: '', agentId: '' };
+  const blank = { category: 'house-rent' as Category, title: '', address: '', area: '', city: 'Kaduna', price: 0, beds: 0, baths: 0, size: 0, description: '', amenities: '', extraFee: 0, deposit: 0, maxGuests: 0, rooms: 0, detail: '', agentId: '', photos: [] as string[] };
   const [f, setF] = useState(blank);
+  const [uploading, setUploading] = useState(false);
   const set = (k: keyof typeof f, num = false) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: num ? Number(e.target.value) : e.target.value });
   const flow = categoryOf(f.category).flow;
   const homeLike = ['house-rent', 'house-sale', 'shortlet'].includes(f.category);
@@ -151,6 +153,7 @@ export function ListingForm({ open, onClose, agents }: { open: boolean; onClose:
         const ok = await run({ type: 'createListing', listing: { ...f, rooms: flow === 'hotel' ? f.rooms : undefined, city: f.city as 'Kaduna', amenities: f.amenities.split(',').map(x => x.trim()).filter(Boolean), agentId: f.agentId || null } });
         if (ok) { setF(blank); onClose(); }
       }}>
+        <div className="col-span-2"><p className={`${labelClass} mb-1`}>Photos</p><PhotoPicker value={f.photos} onChange={photos => setF(x => ({ ...x, photos }))} onBusy={setUploading} /></div>
         <label className={`${labelClass} col-span-2`}>Type<select className={fieldClass} value={f.category} onChange={set('category')}>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
         <label className={`${labelClass} col-span-2`}>Title<input required className={fieldClass} value={f.title} onChange={set('title')} placeholder="e.g. 3-bedroom flat, Barnawa" /></label>
         <label className={`${labelClass} col-span-2`}>Address<input required className={fieldClass} value={f.address} onChange={set('address')} /></label>
@@ -172,7 +175,7 @@ export function ListingForm({ open, onClose, agents }: { open: boolean; onClose:
         <label className={`${labelClass} col-span-2`}>Features (comma separated)<input className={fieldClass} value={f.amenities} onChange={set('amenities')} placeholder="Borehole, Prepaid meter, Parking" /></label>
         <label className={`${labelClass} col-span-2`}>Description<textarea rows={3} className={`${fieldClass} h-auto py-2`} value={f.description} onChange={set('description')} /></label>
         {agents && <label className={`${labelClass} col-span-2`}>Listed by<select className={fieldClass} value={f.agentId} onChange={set('agentId')}><option value="">Six Paths (direct)</option>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-        <div className="col-span-2"><SmallButton disabled={busy}>{agents ? 'Publish listing' : 'Submit for approval'}</SmallButton></div>
+        <div className="col-span-2"><SmallButton disabled={busy || uploading}>{agents ? 'Publish listing' : 'Submit for approval'}</SmallButton></div>
       </form>
     </Modal>
   );

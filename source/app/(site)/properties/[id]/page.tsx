@@ -4,6 +4,7 @@ import { Bath, BedDouble, Check, ExternalLink, FileText, MapPin, Maximize, Shiel
 import { Breadcrumb } from '@/components/site/breadcrumb';
 import { JsonLd } from '@/components/site/json-ld';
 import { BookingPanel } from '@/components/site/booking-panel';
+import { Avatar } from '@/components/site/avatar';
 import { photosOf } from '@/lib/listing-photos';
 import { EnquiryForm } from '@/components/site/enquiry-form';
 import { ListingCard, StatusPill } from '@/components/site/listing-card';
@@ -95,7 +96,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${listing.address}, ${listing.city}, Nigeria`)}`} target="_blank" rel="noreferrer" className="focus-ring mt-1 inline-flex min-h-11 items-center gap-2 rounded-input text-gold-dark underline underline-offset-4 hover:text-text">Open in Google Maps<ExternalLink aria-hidden className="size-4" strokeWidth={1.5} /><span className="sr-only">(new tab)</span></a>
             </section>
             <section aria-label="Listed by" className="flex items-center gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-chip bg-ink font-semibold text-gold">{agent ? agent.name.split(' ').map(x => x[0]).join('') : <ShieldCheck aria-hidden className="size-6" strokeWidth={1.5} />}</span>
+              {agent ? <Avatar name={agent.name} photo={agent.photo} size={48} /> : <span className="grid size-12 shrink-0 place-items-center rounded-chip bg-gold text-ink"><ShieldCheck aria-hidden className="size-6" strokeWidth={1.5} /></span>}
               <div>
                 <p className="font-semibold">Listed by {agent ? agent.name : 'Six Paths'}</p>
                 <p className="text-sm text-text-muted">{agent ? 'Listing agent, verified by Six Paths' : 'Managed directly by Six Paths'}</p>

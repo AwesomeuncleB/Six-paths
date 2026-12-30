@@ -47,7 +47,7 @@ const turso: Sql = async (sql, ...args) => {
   return { rows: result.rows.map(row => row.map(v => (v.type === 'null' ? null : v.type === 'integer' ? Number(v.value) : v.value))), changes: result.affected_row_count };
 };
 
-async function sqlDb(): Promise<Sql | null> {
+export async function sqlDb(): Promise<Sql | null> {
   if (tursoConfig()) return turso;
   try {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -68,13 +68,13 @@ async function sqlDb(): Promise<Sql | null> {
 /** True when saved data survives a restart. Real payments stay closed without it. */
 export const hasDatabase = () => !!(tursoConfig() || redisConfig());
 
-function redisConfig() {
+export function redisConfig() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   return url && token ? { url: url.replace(/\/$/, ''), token } : null;
 }
 
-async function redis(cmd: (string | number)[]) {
+export async function redis(cmd: (string | number)[]) {
   const cfg = redisConfig()!;
   const r = await fetch(cfg.url, { method: 'POST', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(cmd), cache: 'no-store' });
   const body = (await r.json()) as { result?: unknown; error?: string };

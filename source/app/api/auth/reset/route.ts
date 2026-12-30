@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { MIN_PASSWORD } from '@/lib/account';
 import { hashPassword, setSession } from '@/lib/auth';
 import { isDemo } from '@/lib/demo';
+import { adminUrl, rightHost } from '@/lib/hosts';
+import { siteUrl } from '@/lib/seo';
 import { hashCode } from '@/lib/messenger';
 import { updateStore } from '@/lib/store';
 
@@ -21,7 +23,7 @@ export async function POST(request: Request) {
   try {
     const { hash, salt } = await hashPassword(password);
     const now = new Date().toISOString();
-    const userId = await updateStore(async s => {
+    const user = await updateStore(async s => {
       const u = s.users.find(x => x.email.toLowerCase() === email);
       if (!u?.security?.resetHash || isDemo(email) || u.status === 'Suspended') return null;
       // Wrong codes count for an hour, also across new codes, so asking for more codes gives no extra tries.
@@ -32,10 +34,12 @@ export async function POST(request: Request) {
       u.passwordHash = hash;
       u.salt = salt;
       u.security = { sessionsFrom: Date.now(), ended: u.security.ended };
-      return u.id;
+      return { id: u.id, role: u.role };
     });
-    if (!userId) return Response.json({ error: 'That code is not right, or it has expired. Ask for a new one. After 5 wrong codes, wait an hour.' }, { status: 400 });
-    await setSession(userId);
+    if (!user) return Response.json({ error: 'That code is not right, or it has expired. Ask for a new one. After 5 wrong codes, wait an hour.' }, { status: 400 });
+    // An admin who used the main site continues at the admin address, and the other way round.
+    if (!rightHost(user.role, request.headers.get('host'))) return Response.json({ go: `${user.role === 'admin' ? adminUrl() : siteUrl}/signin` });
+    await setSession(user.id);
     return Response.json({ ok: true });
   } catch (e) {
     console.error('Password reset failed', e);

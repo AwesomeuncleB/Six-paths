@@ -1,12 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE } from '@/lib/auth';
+import { isAdminHost } from '@/lib/hosts';
+import { siteUrl } from '@/lib/seo';
 import { getStore } from '@/lib/store';
 import { browsePath, cityFromSlug, hasCityPage, listingFromSlug, listingPath, typeFromSlug, type BrowseValues } from '@/lib/urls';
 import { categories } from '@/lib/catalog';
 
-export const config = { matcher: ['/properties/:path*', '/(rent|buy|shortlets|hotels|shops|offices|land)/:path*'] };
+export const config = { matcher: ['/((?!_next/|api/|.*\\..*).*)'] };
 
-/** Sends old and incorrect addresses to the correct one in one step, and answers 410 for sold listings. */
+/** The only pages that the admin address has. The rest of the site opens at its own address. */
+const adminPages = ['dashboard', 'signin', 'forgot-password'];
+
+/** Splits the admin address from the site, sends old and incorrect addresses to the correct one in one step, and answers 410 for sold listings. */
 export async function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const [first, second, third] = pathname.split('/').filter(Boolean);
@@ -17,6 +22,15 @@ export async function proxy(request: NextRequest) {
     response.headers.set('Cache-Control', status === 301 ? 'public, max-age=3600' : 'no-store');
     return response;
   };
+
+  if (isAdminHost(request.headers.get('host'))) {
+    if (!first) return go('/dashboard', 307);
+    if (!adminPages.includes(first)) return NextResponse.redirect(`${siteUrl}${pathname}${request.nextUrl.search}`, 307);
+    const response = NextResponse.next();
+    response.headers.set('X-Robots-Tag', 'noindex');
+    return response;
+  }
+  if (!first) return NextResponse.next();
   const values = Object.fromEntries(searchParams) as BrowseValues;
 
   if (first === 'properties' && !second) {
