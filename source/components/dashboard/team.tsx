@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import { SuspendDialog } from './suspend';
 import { Modal, Panel, SmallButton, Table, fieldClass, labelClass } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
 import { areas, type Area } from '@/lib/access';
@@ -13,6 +14,7 @@ type Form = { id?: string; name: string; email: string; access: Area[] };
 export function TeamPanel({ admins, me }: { admins: PublicUser[]; me: string }) {
   const { run, busy } = useAction();
   const [form, setForm] = useState<Form | null>(null);
+  const [suspending, setSuspending] = useState<PublicUser | null>(null);
   const label = (id: Area) => areas.find(a => a.id === id)!.label;
 
   async function save(f: Form) {
@@ -28,10 +30,11 @@ export function TeamPanel({ admins, me }: { admins: PublicUser[]; me: string }) 
             <span key="n" className="font-medium">{a.name}</span>, a.email, a.access ? a.access.map(label).join(', ') : 'Everything (super admin)', <StatusPill key="s" status={a.status} />,
             a.id === me || !a.access ? null : <span key="b" className="flex gap-1.5">
               <SmallButton variant="outline" disabled={busy} onClick={() => setForm({ id: a.id, name: a.name, email: a.email, access: a.access! })}>Change access</SmallButton>
-              <SmallButton variant="outline" disabled={busy} onClick={() => run({ type: 'userStatus', id: a.id, status: a.status === 'Active' ? 'Suspended' : 'Active' })}>{a.status === 'Active' ? 'Suspend' : 'Reactivate'}</SmallButton>
+              <SmallButton variant="outline" disabled={busy} onClick={() => a.status === 'Active' ? setSuspending(a) : run({ type: 'userStatus', id: a.id, status: 'Active' })}>{a.status === 'Active' ? 'Suspend' : 'Reactivate'}</SmallButton>
             </span>,
           ])} />
       </Panel>
+      {suspending && <SuspendDialog person={suspending} effects={['They lose access to the admin area.']} onClose={() => setSuspending(null)} />}
       {form && (
         <Modal open onClose={() => setForm(null)} title={form.id ? `Change access: ${form.name}` : 'Add an admin'} description={form.id ? 'The change applies at once.' : 'We email them a link to set their own password.'}>
           <form className="space-y-4" onSubmit={e => { e.preventDefault(); save(form); }}>

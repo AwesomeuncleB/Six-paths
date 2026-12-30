@@ -1,5 +1,6 @@
 import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
+import { isListed } from './market';
 import { unseal } from './private';
 import type { Listing, PublicUser, Store, User } from './types';
 
@@ -52,12 +53,18 @@ export async function dashboardView(s: Store, u: User) {
     }
     return { id: x.id, name: x.name, role: x.role, lister: x.lister, trade: x.trade, status: x.status, email: '', phone: '', wallet: 0, createdAt: x.createdAt };
   };
+  // Only the people that a table here names. The People list loads by itself, one page at a time.
+  const needed = new Set<string | null>([
+    ...s.users.filter(x => (x.role === 'admin' && boss) || (['agent', 'repairer'].includes(x.role) && x.status === 'Active') || (can('verification') && Object.values(x.verification ?? {}).some(c => c?.status === 'Submitted'))).map(x => x.id),
+    ...s.listings.map(l => l.agentId), ...s.leases.map(l => l.tenantId), ...s.purchases.map(p => p.userId), ...s.payments.map(p => p.userId), ...s.repairs.map(r => r.repairerId), ...s.commissions.map(c => c.agentId),
+  ].filter(id => boss || !id || s.users.find(x => x.id === id)?.role !== 'admin'));
   return {
     ...base,
     role: 'admin' as const,
     boss,
     listings: can('listings', 'repairs', 'payouts') ? s.listings : [],
-    users: await Promise.all(s.users.filter(x => boss || x.role !== 'admin' || x.id === u.id).map(person)),
+    users: await Promise.all(s.users.filter(x => needed.has(x.id) || x.id === u.id).map(person)),
+    pendingPeople: can('people') ? s.users.filter(x => x.status === 'Pending').length : 0,
     activity: boss ? (s.activity ?? []).slice(0, 100) : [],
     allPayments: can('payouts') ? s.payments : [],
     leases: can('listings', 'payouts') ? s.leases : [],
@@ -76,4 +83,4 @@ export type RepairerView = Extract<DashboardView, { role: 'repairer' }>;
 export type AdminView = Extract<DashboardView, { role: 'admin' }>;
 
 /** Listings anyone can browse. */
-export const publicListings = (s: Store) => s.listings.filter(l => l.status !== 'Pending approval');
+export const publicListings = (s: Store) => s.listings.filter(l => isListed(s, l));

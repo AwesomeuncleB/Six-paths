@@ -143,13 +143,6 @@ export function VerificationQueue({ users }: { users: PublicUser[] }) {
             </span>,
           ])} />
       </Panel>
-      <Panel title="Verification status" description="Progress for every account that needs checks.">
-        <Table head={['Person', 'Type', 'Progress', 'Status']} empty="No accounts."
-          rows={users.filter(u => u.role !== 'admin').map(u => {
-            const p = verificationProgress(u);
-            return [u.name, roleName(u), <span key="p" className="tabular">{p.done} / {p.total}</span>, <CheckPill key="s" status={p.complete ? 'Verified' : p.done ? 'Submitted' : 'Not started'} />];
-          })} />
-      </Panel>
       {rejecting && (
         <Modal open onClose={() => setRejecting(null)} title={`Reject ${checkDefs[rejecting.check].label.toLowerCase()}`} description={`${rejecting.name} will see your reason and can send it again.`}>
           <label className={labelClass}>Reason<input value={note} maxLength={300} onChange={e => setNote(e.target.value)} placeholder="e.g. The photo is blurred. Please send a clearer copy." className={fieldClass} /></label>

@@ -167,8 +167,8 @@ export function Table({ head, rows, empty }: { head: string[]; rows: ReactNode[]
   );
 }
 
-export function SmallButton({ children, onClick, disabled, variant = 'gold' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; variant?: 'gold' | 'outline' | 'dark' }) {
-  const v = { gold: 'btn-gold', outline: 'border border-border bg-card hover:border-ink/40', dark: 'bg-ink text-white hover:bg-ink-2' }[variant];
+export function SmallButton({ children, onClick, disabled, variant = 'gold' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; variant?: 'gold' | 'outline' | 'dark' | 'danger' }) {
+  const v = { gold: 'btn-gold', outline: 'border border-border bg-card hover:border-ink/40', dark: 'bg-ink text-white hover:bg-ink-2', danger: 'bg-danger text-white hover:bg-error' }[variant];
   return <button disabled={disabled} onClick={onClick} className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium disabled:opacity-50 ${v}`}>{children}</button>;
 }
 

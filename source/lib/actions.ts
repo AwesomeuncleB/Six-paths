@@ -3,11 +3,12 @@ import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePl
 import { newReference, payMode } from './gateway';
 import { canPayMonth, listerShare, planNow } from './plans';
 import { hashCode, messenger, newCode } from './messenger';
-import { inviteEmail, verifyEmail } from './emails';
-import { adminMay, adminsFor, areaIds, areas, isSuper, type Area } from './access';
+import { inviteEmail, statusEmail, verifyEmail, type Email } from './emails';
+import { adminMay, adminsFor, areaIds, areas, isSuper, suspendReasons, type Area } from './access';
 import { hashPassword } from './auth';
 import { limit } from './limit';
 import { mask } from './lifecycle';
+import { isListed } from './market';
 import { MAX_PHOTOS, photoId } from './photos';
 import { seal, unseal } from './private';
 import { AppError } from './store';
@@ -57,7 +58,8 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('payRepair'), id }),
   z.object({ type: z.literal('addAdmin'), name: text(100), email: z.string().trim().toLowerCase().email().max(200), access: z.array(z.enum(areaIds)).min(1) }),
   z.object({ type: z.literal('adminAccess'), id, access: z.array(z.enum(areaIds)).min(1) }),
-  z.object({ type: z.literal('userStatus'), id, status: z.enum(['Active', 'Suspended']) }),
+  z.object({ type: z.literal('userStatus'), id, status: z.literal('Active') }),
+  z.object({ type: z.literal('suspendUser'), id, reason: z.enum(suspendReasons), note: z.string().trim().min(10).max(500) }),
   z.object({ type: z.literal('sendCode'), check: z.enum(['email', 'phone']) }),
   z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
   z.object({ type: z.literal('submitCheck'), check: z.enum(['id', 'address', 'company', 'authority', 'ownership']), details: text(300), file: text(200) }),
@@ -67,8 +69,8 @@ export const actionSchema = z.discriminatedUnion('type', [
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
-/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `removed` lists photos that are no longer needed. `checkoutUrl` is Monnify's page, where the payer goes next. */
-export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string; removed?: string[] };
+/** `failed` reports an error after saving a change (e.g. counting a wrong code), which a thrown error would undo. `removed` lists photos that are no longer needed, and `mail` is an email to send, both after the change is saved. `checkoutUrl` is Monnify's page, where the payer goes next. */
+export type ActionResult = { message: string; reference?: string; failed?: boolean; checkoutUrl?: string; removed?: string[]; mail?: Email & { to: string } };
 
 function fail(m: string): never {
   throw new AppError(m);
@@ -144,6 +146,11 @@ function getListing(s: Store, listingId: string, flow?: string) {
   const l = s.listings.find(x => x.id === listingId) ?? fail('Listing not found.');
   if (flow && flowOf(l) !== flow) fail('This listing does not support that payment.');
   return l;
+}
+
+/** A listing by a suspended person is off the market until the account opens again. */
+function needOpen(s: Store, l: Listing) {
+  if (!isListed(s, l)) fail('This listing is not available right now.');
 }
 
 function need(user: User | null, ...roles: User['role'][]): User {
@@ -260,6 +267,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       needVerified(u);
       const l = getListing(s, a.listingId, 'rent');
       if (l.status !== 'Available') fail('This space is no longer available.');
+      needOpen(s, l);
       const q = rentQuote(l, a.plan);
       const plan = rentPlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -300,6 +308,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const flow = flowOf(l);
       if (flow !== 'shortlet' && flow !== 'hotel') fail('This listing cannot be booked by the night.');
       if (l.status !== 'Available') fail('This listing is not taking bookings right now.');
+      needOpen(s, l);
       const nights = Math.round((new Date(a.checkOut).getTime() - new Date(a.checkIn).getTime()) / DAY);
       if (nights < 1 || nights > 90) fail('Choose between 1 and 90 nights.');
       if (new Date(a.checkIn).getTime() < Date.now() - DAY) fail('Check-in cannot be in the past.');
@@ -338,6 +347,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       needVerified(u);
       const l = getListing(s, a.listingId, 'sale');
       if (l.status !== 'Available') fail('This property is no longer available.');
+      needOpen(s, l);
       const q = saleQuote(l, a.plan);
       const plan = salePlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'sale', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -509,9 +519,21 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const target = s.users.find(x => x.id === a.id) ?? fail('User not found.');
       if (target.id === u.id) fail('You cannot change your own account.');
       if (target.role === 'admin' && (!isSuper(u) || isSuper(target))) fail('You cannot change this account.');
-      target.status = a.status;
-      notify(s, target.id, a.status === 'Active' ? 'Your account is approved. Welcome to Six Paths.' : 'Your account has been suspended. Contact support.');
-      return { message: `${target.name} is now ${a.status.toLowerCase()}.` };
+      const back = target.status === 'Suspended';
+      target.status = 'Active';
+      target.suspension = undefined;
+      notify(s, target.id, back ? 'Your account is open again.' : 'Your account is approved. Welcome to Six Paths.');
+      return { message: `${target.name} is now active.`, mail: { to: target.email, ...statusEmail(back ? 'open' : 'approved') } };
+    }
+    case 'suspendUser': {
+      const u = need(user, 'admin');
+      const target = s.users.find(x => x.id === a.id) ?? fail('User not found.');
+      if (target.id === u.id) fail('You cannot change your own account.');
+      if (target.role === 'admin' && (!isSuper(u) || isSuper(target))) fail('You cannot change this account.');
+      if (target.status === 'Suspended') fail('This account is already suspended.');
+      target.status = 'Suspended';
+      target.suspension = { reason: a.reason, note: a.note, by: u.name, at: nowIso() };
+      return { message: `${target.name} is suspended. Reason: ${a.reason}.`, mail: { to: target.email, ...statusEmail('suspended', a.reason) } };
     }
     case 'payPlan': {
       const u = need(user, 'agent');

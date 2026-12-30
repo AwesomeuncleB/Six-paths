@@ -5,13 +5,13 @@ import { BadgeCheck, Banknote, Building2, CalendarClock, Coins, Home, LayoutGrid
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { ListingForm } from './agent';
 import { ListingSheet, useListingParam } from './listing-sheet';
+import { PeoplePanel } from './people';
 import { TeamPanel } from './team';
 import { VerificationQueue } from './verify';
 import { canOpen, type Area } from '@/lib/access';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, compactMoney, daysBetween, flowOf, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
-import { planNow } from '@/lib/plans';
 import type { AdminView } from '@/lib/views';
 
 export function AdminDashboard({ view }: { view: AdminView }) {
@@ -26,7 +26,6 @@ export function AdminDashboard({ view }: { view: AdminView }) {
   const occupied = rentals.filter(l => l.status === 'Occupied').length;
   const openRepairs = view.repairs.filter(r => r.status !== 'Confirmed');
   const pendingListings = view.listings.filter(l => l.status === 'Pending approval');
-  const pendingUsers = view.users.filter(u => u.status === 'Pending');
   const commissionsDue = view.commissions.filter(c => c.status === 'Due' && c.agentId);
   const repairPayouts = view.repairs.filter(r => r.payout === 'Due');
   const expiring = view.leases.filter(l => l.status === 'Active' && daysBetween(new Date().toISOString(), l.end) <= 90);
@@ -45,7 +44,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
     { show: can('listings'), id: 'listings', label: 'Listings', icon: Building2, badge: pendingListings.length + view.leads.filter(l => l.status === 'New').length },
     { show: can('repairs'), id: 'repairs', label: 'Repairs', icon: Wrench, badge: view.repairs.filter(r => ['Reported', 'Declined', 'Completed'].includes(r.status)).length },
     { show: can('payouts'), id: 'payouts', label: 'Payouts', icon: Banknote, badge: commissionsDue.length + repairPayouts.length },
-    { show: can('people'), id: 'people', label: 'People', icon: Users, badge: pendingUsers.length },
+    { show: can('people'), id: 'people', label: 'People', icon: Users, badge: view.pendingPeople },
     { show: can('verification'), id: 'verification', label: 'Verification', icon: BadgeCheck, badge: view.users.reduce((t, u) => t + Object.values(u.verification ?? {}).filter(c => c?.status === 'Submitted').length, 0) },
     { show: view.boss, id: 'team', label: 'Team', icon: UserCog },
     { show: view.boss, id: 'settings', label: 'Settings', icon: Settings2 },
@@ -70,10 +69,10 @@ export function AdminDashboard({ view }: { view: AdminView }) {
           <Stat icon={Home} label="Rental occupancy" value={`${rentals.length ? Math.round((occupied / rentals.length) * 100) : 0}%`} hint={`${occupied} of ${rentals.length} rentals let`} />
           <Stat icon={Wrench} label="Open repairs" value={openRepairs.length} hint={`${view.repairs.filter(r => r.status === 'Reported').length} need a repairer`} />
         </div>
-        {(pendingListings.length > 0 || pendingUsers.length > 0 || commissionsDue.length + repairPayouts.length > 0) && (
+        {(pendingListings.length > 0 || view.pendingPeople > 0 || commissionsDue.length + repairPayouts.length > 0) && (
           <div className="flex flex-wrap gap-2">
             {can('listings') && pendingListings.length > 0 && <button onClick={() => setTab('listings')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingListings.length} listing{pendingListings.length > 1 ? 's' : ''} to approve</button>}
-            {can('people') && pendingUsers.length > 0 && <button onClick={() => setTab('people')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{pendingUsers.length} account{pendingUsers.length > 1 ? 's' : ''} to review</button>}
+            {can('people') && view.pendingPeople > 0 && <button onClick={() => setTab('people')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{view.pendingPeople} account{view.pendingPeople > 1 ? 's' : ''} to review</button>}
             {commissionsDue.length + repairPayouts.length > 0 && <button onClick={() => setTab('payouts')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{commissionsDue.length + repairPayouts.length} payouts due</button>}
           </div>
         )}
@@ -163,14 +162,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
         </Panel>
       </>}
 
-      {tab === 'people' && (
-        <Panel title="Accounts" description="Approve new repairers, or suspend an account.">
-          <Table head={['Name', 'Role', 'Email', 'Phone', 'Status', '']} empty="No accounts."
-            rows={view.users.filter(u => u.role !== 'admin').map(u => [<span key="n" className="font-medium">{u.name}</span>, <span key="r" className="capitalize">{u.role === 'tenant' ? 'Client' : u.role}{u.trade ? ` · ${u.trade}` : ''}{u.role === 'agent' && <span className="block text-xs normal-case text-muted-foreground">{planNow(u) === 'monthly' ? `Monthly plan until ${shortDate(u.subscription!.paidUntil)}` : 'Percentage plan'}</span>}</span>, u.email, u.phone, <StatusPill key="s" status={u.status} />,
-              u.status === 'Active' ? <SmallButton key="b" variant="outline" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Suspended' })}>Suspend</SmallButton>
-                : <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'userStatus', id: u.id, status: 'Active' })}>{u.status === 'Pending' ? 'Approve' : 'Reactivate'}</SmallButton>])} />
-        </Panel>
-      )}
+      {tab === 'people' && <PeoplePanel />}
 
       {tab === 'settings' && (
         <Panel title="Commission and fees" description="Changes apply to new deals only.">

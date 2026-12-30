@@ -5,6 +5,7 @@ import { Breadcrumb } from '@/components/site/breadcrumb';
 import { JsonLd } from '@/components/site/json-ld';
 import { BookingPanel } from '@/components/site/booking-panel';
 import { Avatar } from '@/components/site/avatar';
+import { isListed } from '@/lib/market';
 import { photosOf } from '@/lib/listing-photos';
 import { EnquiryForm } from '@/components/site/enquiry-form';
 import { ListingCard, StatusPill } from '@/components/site/listing-card';
@@ -36,7 +37,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const found = listingFromSlug(store.listings, id);
   // Admins and the listing's own agent manage it from their dashboard, not the client page.
   if (found && me && (me.role === 'admin' || found.agentId === me.id)) redirect(`/dashboard?tab=listings&listing=${found.id}`);
-  const listing = found && found.status !== 'Pending approval' ? found : null;
+  const listing = found && isListed(store, found) ? found : null;
   if (!listing) notFound();
   const viewer = me ? { role: me.role, wallet: me.wallet, verified: isVerified(me) } : null;
   const lease = me && store.leases.find(x => x.listingId === listing.id && x.tenantId === me.id && x.status === 'Active');

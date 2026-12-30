@@ -63,6 +63,8 @@ export type User = {
   trade?: string;
   rating?: number;
   createdAt: string;
+  /** Set while the account is suspended. `by` is the admin's name. */
+  suspension?: { reason: string; note: string; by: string; at: string };
   /** Admins only: the areas a sub-admin can use. Not set means super admin. */
   access?: Area[];
   /** ID of the uploaded profile photo. */

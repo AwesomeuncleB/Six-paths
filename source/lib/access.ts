@@ -24,12 +24,15 @@ const actionArea: Partial<Record<Action['type'], Area | 'any'>> = {
   readNotices: 'any', profilePhoto: 'any', lead: 'any',
   createListing: 'listings', listingStatus: 'listings', listingPhotos: 'listings', leadStatus: 'listings',
   reportRepair: 'repairs', assignRepair: 'repairs', confirmRepair: 'repairs',
-  payRepair: 'payouts', payCommission: 'payouts', userStatus: 'people', reviewCheck: 'verification',
+  payRepair: 'payouts', payCommission: 'payouts', userStatus: 'people', suspendUser: 'people', reviewCheck: 'verification',
 };
 export function adminMay(u: Admin, type: Action['type']) {
   const area = actionArea[type];
   return isSuper(u) || area === 'any' || (!!area && canOpen(u, area));
 }
+
+/** Why an account can be suspended. The person sees the reason. */
+export const suspendReasons = ['False or unclear documents', 'Report of fraud', 'Payment problem', 'Abuse or threats', 'Broke the terms', 'Other'] as const;
 
 /** The admins who should hear about something in this area. */
 export const adminsFor = (s: Store, area: Area) => s.users.filter(u => canOpen(u, area));

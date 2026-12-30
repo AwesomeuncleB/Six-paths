@@ -71,6 +71,13 @@ export const inviteEmail = (name: string, access: string[]) => build({
   note: 'If you did not expect this, ignore this email.',
 });
 
+/** The admin's own note stays inside the dashboard. The person gets the reason only. */
+export const statusEmail = (kind: 'approved' | 'open' | 'suspended', reason = '') => build({
+  approved: { subject: 'Your Six Paths account is approved', preview: 'You can start now.', title: 'Your account is approved', body: ['You can now use your Six Paths dashboard.'], button: { label: 'Open my dashboard', path: '/dashboard' } },
+  open: { subject: 'Your Six Paths account is open again', preview: 'You can sign in now.', title: 'Your account is open again', body: ['You can sign in and use your account as before.'], button: { label: 'Sign in', path: '/signin' } },
+  suspended: { subject: 'Your Six Paths account is suspended', preview: 'You cannot sign in for now.', title: 'Your account is suspended', body: [`Reason: ${reason}.`, 'You cannot sign in for now, and any listings you have are hidden. If you think this is a mistake, contact us.'], button: { label: 'Contact us', path: '/contact' } },
+}[kind]);
+
 export function welcomeEmail(u: Pick<User, 'name' | 'role' | 'lister'>) {
   // The name comes from a public form. Use it only when it looks like a name, so nobody can send adverts through this email.
   const first = u.name.trim().split(/\s+/)[0];

@@ -1,3 +1,4 @@
+import { publicListings } from '@/lib/views';
 import type { MetadataRoute } from 'next';
 import { categories, cities } from '@/lib/catalog';
 import { absolute, lastChange } from '@/lib/seo';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 /** Only pages that search engines can index. The company pages join when their real text is ready. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const store = await getStore();
-  const open = store.listings.filter(l => l.status === 'Available');
+  const open = publicListings(store).filter(l => l.status === 'Available');
   const entry = (path: string, listings: Listing[]) => ({
     url: absolute(path),
     ...(listings.length && { lastModified: listings.map(l => lastChange(l, store)).sort().at(-1) }),

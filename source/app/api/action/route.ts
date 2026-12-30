@@ -5,6 +5,7 @@ import { readSession, userOf } from '@/lib/auth';
 import { needsCheckout, startPayment } from '@/lib/payments';
 import { deletePhoto } from '@/lib/photo-store';
 import { usedPhotos } from '@/lib/photos';
+import { messenger } from '@/lib/messenger';
 import { siteOrigin } from '@/lib/origin';
 import { AppError, getStore, updateStore } from '@/lib/store';
 
@@ -21,7 +22,8 @@ export async function POST(request: Request) {
         return runAction(s, userOf(s, session)?.id ?? null, action);
       });
     if (result.failed) return Response.json({ error: result.message }, { status: 400 });
-    const { removed, ...reply } = result;
+    const { removed, mail, ...reply } = result;
+    if (mail) await messenger.send({ channel: 'email', ...mail });
     if (removed?.length) {
       const used = usedPhotos(await getStore());
       await Promise.all(removed.filter(id => !used.has(id)).map(deletePhoto)).catch(e => console.error('Old photo was not deleted', e));
