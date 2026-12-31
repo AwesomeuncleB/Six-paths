@@ -7,7 +7,7 @@ import { listerShare, planNow, tierNow, unitsOf } from '@/lib/plans';
 import { verificationProgress } from '@/lib/verification';
 import { PhotoPicker } from './photo-picker';
 import { ListingSheet, useListingParam } from './listing-sheet';
-import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
+import { WaitingPayments, Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
@@ -57,6 +57,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
 
       {tab === 'overview' && <>
         <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
+        <WaitingPayments list={view.waiting} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat tone="dark" icon={CheckCircle2} label="Commission earned" value={money(earned)} hint="Paid to your bank" />
           <Stat icon={Coins} label="Commission due" value={money(due)} hint="Deal closed, payout pending" />
@@ -128,7 +129,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
           <p className="mt-2 text-xs text-muted-foreground">{opened.off ? 'This listing is off. Nobody can see it on the site.' : 'This hides the listing from the site. Current tenants and bookings stay as they are.'}{tier && ` It takes ${unitsOf(opened)} place${unitsOf(opened) === 1 ? '' : 's'} in your plan when it is active.`}</p>
         </div>}
       </ListingSheet>
-      {tab === 'plan' && <PlanPanel view={view} />}
+      {tab === 'plan' && <><WaitingPayments list={view.waiting} /><PlanPanel view={view} /></>}
       {tab === 'verify' && <VerificationPanel user={view.user} />}
     </Shell>
   );

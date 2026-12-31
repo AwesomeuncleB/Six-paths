@@ -70,7 +70,7 @@ export async function SiteFooter() {
       <div className="border-t border-ink-border">
         <div className="page-width flex flex-wrap gap-x-6 gap-y-1 py-4 text-sm">
           <p>© {new Date().getFullYear()} {company.legalName}.</p>
-          {payMode() !== 'live' && <p>Payments run in test mode.</p>}
+          {['test', 'sandbox'].includes(payMode()) && <p>Payments run in test mode.</p>}
         </div>
       </div>
     </footer>

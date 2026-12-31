@@ -22,7 +22,7 @@ export async function tick() {
       for (const u of ending) await messenger.send({ channel: 'email', to: u.email, ...planEndsEmail(tierNow({}, u)?.name ?? 'monthly', u.subscription!.paidUntil) });
     }
     const before = (days: number) => new Date(at - days * DAY).toISOString();
-    await Promise.all([prune('limits', { last: { lt: at - 3600_000 } }), prune('intents', { created: { lt: before(30) } }), prune('notices', { created: { lt: before(180) } })]);
+    await Promise.all([prune('limits', { last: { lt: at - 3600_000 } }), prune('intents', { status: 'Pending', created: { lt: before(30) } }), prune('notices', { created: { lt: before(180) } })]);
   } catch (e) {
     // The next call tries again. The page itself must still open.
     g.__sixpathsTick = 0;

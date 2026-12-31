@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { canOpen, isSuper, type Area } from './access';
 import { find, howMany, read, tally, type Rows, type Table } from './db';
 import { peopleWhere, toPeople, type Person } from './people';
-import type { Activity, Category, Commission, Lead, Lease, Listing, Payment, PublicUser, Repair, User } from './types';
+import type { Activity, Category, Commission, Lead, Lease, Listing, Payment, PaymentIntent, PublicUser, Repair, User } from './types';
 import { readable } from './views';
 
 /** The lists in the admin area. The server searches and sends one page at a time, so a long list does not slow anything down. */
@@ -10,14 +10,14 @@ const PAGE = 25;
 
 type Kinds = {
   people: Person; pendingListings: Listing; listings: Listing; leads: Lead; repairs: Repair; commissionsDue: Commission; repairPayouts: Repair; commissions: Commission;
-  payments: Payment; expiring: Lease; reviews: PublicUser; activity: Activity;
+  payments: Payment; receipts: PaymentIntent; expiring: Lease; reviews: PublicUser; activity: Activity;
 };
 export type ListKind = keyof Kinds;
 type Where = Parameters<typeof find>[1];
 type Setup = { area: Area | 'super'; table: Table; where: Where; order?: string[] };
 
 export const listQuery = z.object({
-  kind: z.enum(['people', 'pendingListings', 'listings', 'leads', 'repairs', 'commissionsDue', 'repairPayouts', 'commissions', 'payments', 'expiring', 'reviews', 'activity']),
+  kind: z.enum(['people', 'pendingListings', 'listings', 'leads', 'repairs', 'commissionsDue', 'repairPayouts', 'commissions', 'payments', 'receipts', 'expiring', 'reviews', 'activity']),
   page: z.number().int().min(1).max(1e6).default(1), q: z.string().max(100).default(''),
   role: z.enum(['all', 'tenant', 'agent', 'owner', 'repairer']).default('all'), status: z.enum(['all', 'Active', 'Pending', 'Suspended']).default('all'), verified: z.enum(['all', 'yes', 'no']).default('all'),
 });
@@ -37,6 +37,7 @@ function setup(f: ListQuery): Setup {
     case 'repairPayouts': return { area: 'payouts', table: 'repairs', where: { payout: 'Due' }, order: ['created'] };
     case 'commissions': return { area: 'payouts', table: 'commissions', where: {} };
     case 'payments': return { area: 'payouts', table: 'payments', where: { kind: ['rent', 'shortlet', 'hotel', 'sale', 'installment', 'bill'] } };
+    case 'receipts': return { area: 'payouts', table: 'intents', where: { status: 'Review' }, order: ['created'] };
     case 'expiring': return { area: 'payouts', table: 'leases', where: { status: 'Active', ends: { lt: new Date(Date.now() + 90 * 86400000).toISOString() } }, order: ['ends'] };
     case 'reviews': return { area: 'verification', table: 'users', where: { review: 1 }, order: ['created'] };
     case 'activity': return { area: 'super', table: 'activity', where: {} };

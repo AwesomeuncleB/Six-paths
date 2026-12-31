@@ -14,6 +14,7 @@ function target(a: Action): Query | null {
     case 'payInstallment': return byId('purchases', a.purchaseId);
     case 'payBill': return byId('bills', a.billId);
     case 'assignRepair': case 'repairStep': case 'confirmRepair': case 'payRepair': return byId('repairs', a.id);
+    case 'rejectReceipt': return byId('intents', a.id);
     case 'payCommission': return byId('commissions', a.id);
     case 'listingStatus': case 'listingPhotos': case 'listingActive': return byId('listings', a.id);
     case 'leadStatus': return byId('leads', a.id);
@@ -45,13 +46,14 @@ export async function loadFor(w: Work, userId: string | null, a: Action, ...extr
   if (a.type === 'stay') w.lock('listings', a.listingId);
 
   const s = w.store;
-  const place = s.leases[0]?.listingId ?? s.bookings[0]?.listingId ?? s.purchases[0]?.listingId ?? s.bills[0]?.listingId ?? s.repairs[0]?.listingId ?? s.commissions[0]?.listingId ?? s.leads[0]?.listingId;
+  const place = s.leases[0]?.listingId ?? s.bookings[0]?.listingId ?? s.purchases[0]?.listingId ?? s.bills[0]?.listingId ?? s.repairs[0]?.listingId ?? s.commissions[0]?.listingId ?? s.leads[0]?.listingId ?? s.intents[0]?.listingId;
   await w.load(
     !s.listings.length && place && byId('listings', place),
     s.listings[0]?.agentId && byId('users', s.listings[0].agentId),
     a.type === 'renew' && place && find('bills', { user_id: userId, listing_id: place, status: 'Due' }),
     (a.type === 'payBookingBalance' || a.type === 'payInstallment') && place && find('commissions', { listing_id: place, status: 'Pending' }),
   );
+  if (a.type === 'rejectReceipt' && s.intents[0]) await w.load(byId('users', s.intents[0].userId));
   const lister = s.listings[0]?.agentId;
   if (lister && !s.users.some(u => u.id === lister)) await w.load(byId('users', lister));
   // A monthly plan limits active listings, so these actions need to count them. The lock stops two actions at the same

@@ -7,9 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Avatar } from '@/components/site/avatar';
 import { Logo } from '@/components/site/logo';
 import { ProfileDialog } from './profile';
-import { shortDate } from '@/lib/catalog';
+import { money, shortDate } from '@/lib/catalog';
 import { postJson, useAction } from '@/lib/client';
 import type { Notice, PublicUser } from '@/lib/types';
+import type { Waiting } from '@/lib/views';
 
 export type NavItem = { id: string; label: string; icon: LucideIcon; badge?: number };
 
@@ -188,4 +189,23 @@ export const labelClass = 'block text-xs font-medium text-muted-foreground';
 
 export function CloseX({ onClick }: { onClick: () => void }) {
   return <button onClick={onClick} className="rounded p-1 text-muted-foreground hover:text-foreground" aria-label="Close"><X className="size-4" /></button>;
+}
+
+const waitingText = { Pending: 'Pay and send your receipt', Review: 'We are checking it', Rejected: 'Not confirmed. Send another receipt', Done: '', Credited: '' };
+/** Bank transfers that the person started and that are not finished. */
+export function WaitingPayments({ list }: { list: Waiting }) {
+  if (!list.length) return null;
+  return (
+    <Panel title="Your bank transfers" description="These payments are not finished.">
+      <ul className="-my-2 divide-y divide-border">
+        {list.map(p => (
+          <li key={p.reference} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm">
+            <span className="min-w-0 flex-1 basis-40"><span className="block truncate font-medium">{p.label}</span><span className={`block text-xs ${p.status === 'Rejected' ? 'text-red-700' : 'text-muted-foreground'}`}>{waitingText[p.status]} · {shortDate(p.at)}</span></span>
+            <span className="tabular font-semibold">{money(p.amount)}</span>
+            <Link href={`/payments/${p.reference}`} className="font-medium text-gold-dark hover:underline">{p.status === 'Review' ? 'View' : 'Continue'}</Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
 }

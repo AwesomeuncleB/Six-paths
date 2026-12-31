@@ -8,6 +8,7 @@ import { ListingForm } from './agent';
 import { ListingSheet, useListingParam } from './listing-sheet';
 import { PagedPanel } from './paged';
 import { PeoplePanel } from './people';
+import { BankPanel, ReceiptsPanel } from './receipts';
 import { TeamPanel } from './team';
 import { VerificationQueue } from './verify';
 import { canOpen, type Area } from '@/lib/access';
@@ -30,7 +31,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
     { show: can('payouts'), id: 'overview', label: 'Overview', icon: LayoutGrid },
     { show: can('listings'), id: 'listings', label: 'Listings', icon: Building2, badge: badges.pendingListings + badges.newLeads },
     { show: can('repairs'), id: 'repairs', label: 'Repairs', icon: Wrench, badge: badges.repairs },
-    { show: can('payouts'), id: 'payouts', label: 'Payouts', icon: Banknote, badge: badges.payouts },
+    { show: can('payouts'), id: 'payouts', label: 'Payments', icon: Banknote, badge: badges.payouts + badges.receipts },
     { show: can('people'), id: 'people', label: 'People', icon: Users, badge: badges.people },
     { show: can('verification'), id: 'verification', label: 'Verification', icon: BadgeCheck, badge: badges.reviews },
     { show: view.boss, id: 'team', label: 'Team', icon: UserCog },
@@ -56,8 +57,9 @@ export function AdminDashboard({ view }: { view: AdminView }) {
           <Stat icon={Home} label="Rental occupancy" value={`${o.rentals ? Math.round((o.occupied / o.rentals) * 100) : 0}%`} hint={`${o.occupied} of ${o.rentals} rentals let`} />
           <Stat icon={Wrench} label="Open repairs" value={o.openRepairs} hint={`${o.unassigned} need a repairer`} />
         </div>
-        {badges.pendingListings + badges.people + badges.payouts > 0 && (
+        {badges.pendingListings + badges.people + badges.payouts + badges.receipts > 0 && (
           <div className="flex flex-wrap gap-2">
+            {badges.receipts > 0 && <button onClick={() => setTab('payouts')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{badges.receipts} payment{badges.receipts > 1 ? 's' : ''} to confirm</button>}
             {badges.pendingListings > 0 && <button onClick={() => setTab('listings')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{badges.pendingListings} listing{badges.pendingListings > 1 ? 's' : ''} to approve</button>}
             {badges.people > 0 && <button onClick={() => setTab('people')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{badges.people} account{badges.people > 1 ? 's' : ''} to review</button>}
             {badges.payouts > 0 && <button onClick={() => setTab('payouts')} className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">{badges.payouts} payout{badges.payouts > 1 ? 's' : ''} due</button>}
@@ -108,6 +110,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       )}
 
       {tab === 'payouts' && <>
+        <ReceiptsPanel bank={view.settings.bank} />
         <PagedPanel kind="commissionsDue" title="Agent commission due" description={`Percentage plan: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`} head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', '']} empty="No commission due."
           row={(c, p) => [shortDate(c.date), p.people[c.agentId ?? ''] ?? '', p.places[c.listingId]?.title ?? '', c.deal, <span key="a" className="tabular font-semibold">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>,
             <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payCommission', id: c.id })}>Pay out</SmallButton>]} />
@@ -152,6 +155,9 @@ export function AdminDashboard({ view }: { view: AdminView }) {
         </Panel>
       )}
 
+      {tab === 'settings' && (
+        <Panel title="Bank account for transfers" description="Customers see this account when they pay."><BankPanel bank={view.settings.bank} /></Panel>
+      )}
       {tab === 'settings' && (
         <PagedPanel kind="activity" title="Admin activity" description="Changes and sign-ins by admins, newest first." head={['Date', 'Admin', 'What changed']} empty="Nothing yet."
           row={x => [new Date(x.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }), x.name, x.text]} />

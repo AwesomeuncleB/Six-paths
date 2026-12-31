@@ -94,6 +94,17 @@ The tables are made on first use. If the database has the single record that ear
 
 Dashboards show the newest 200 records of each kind for one person. Admin lists load 25 at a time. `vercel.json` keeps the server in Frankfurt, near the database.
 
+## Bank transfers
+
+A hosted site uses these until Monnify is live (`lib/manual.ts`):
+
+1. The payer gets the bank account and a reference at `/payments/[reference]`, sends the money, and uploads the receipt.
+2. The property, the dates or the rooms are kept for the payer while the receipt is checked.
+3. An admin with access to payments looks for the money in the bank account, then confirms or rejects the payment under Payments. Only a confirmation starts the lease, booking, plan or top-up.
+4. If the place is no longer available at that moment, the money goes to the payer's wallet.
+
+Only the payer and those admins can open a receipt. The first time a hosted site starts with this version, it removes the test payments from before and what came from them. A copy stays in the table `test_backup`.
+
 ## Development
 
 ```

@@ -127,9 +127,10 @@ type Backend = {
   start(): Promise<void>;
 };
 
-// Real money gets its own tables, so test accounts and test wallet balances can never be spent on a live site.
-const MODE = process.env.MONNIFY_ENV === 'live' ? 'live' : 'store';
-const PREFIX = MODE === 'live' ? 'live_' : 'test_';
+// The first version of the tables had this name, and the real data is in them now. Do not change it.
+const PREFIX = 'test_';
+/** Marks a database that holds real money only. The row also keeps the test payments that were removed. */
+const REAL = 'before-real-money';
 const READY = 'ready';
 
 function columnsOf(t: Table, r: Rows[Table]) {
@@ -225,6 +226,43 @@ function whereSql(where: Where): Stmt {
   return { sql: parts.length ? ` WHERE ${parts.join(' AND ')}` : '', args };
 }
 
+function statements(edits: Edit[]): Stmt[] {
+  // The check after each change fails when the row was not at the expected `rev`, and that undoes the whole unit.
+  const check: Stmt = { sql: "SELECT json(CASE changes() WHEN 1 THEN '1' ELSE 'conflict' END)", args: [] };
+  return edits.flatMap(e => {
+      const name = PREFIX + e.table;
+      if (!e.value) return [{ sql: `DELETE FROM ${name} WHERE id = ? AND rev = ?`, args: [e.id, e.rev] }, check];
+      const cols = Object.keys(defs[e.table].cols), values = columnsOf(e.table, e.value), data = JSON.stringify(e.value);
+      if (e.rev === null) return [{ sql: `INSERT INTO ${name} (id, rev, data${cols.map(c => `, ${c}`).join('')}) VALUES (?, 1, ?${', ?'.repeat(cols.length)})`, args: [e.id, data, ...values] }];
+      return [{ sql: `UPDATE ${name} SET rev = rev + 1, data = ?${cols.map(c => `, ${c} = ?`).join('')} WHERE id = ? AND rev = ?`, args: [data, ...values, e.id, e.rev] }, check];
+  });
+}
+
+/**
+ * Before a hosted site took real money, every payment on it was a test. This removes those payments once, with the leases,
+ * bookings, sales, bills, commissions, wallet balances and paid months that came from them, and puts the places back on
+ * the market. The removed rows stay in the backup table.
+ */
+async function clearTestMoney() {
+  const known = await sql({ sql: `SELECT 1 FROM ${PREFIX}backup WHERE id = ?`, args: [REAL] }).catch(e => { if (/no such table/i.test(String(e))) return null; throw e; });
+  if (known?.[0].rows.length) return;
+  if (!known) await sql({ sql: `CREATE TABLE IF NOT EXISTS ${PREFIX}backup (id TEXT PRIMARY KEY, data TEXT NOT NULL)`, args: [] });
+  const money = ['payments', 'leases', 'bookings', 'purchases', 'bills', 'commissions', 'intents'] as const;
+  const [users, listings, ...rows] = (await turso.read([find('users'), find('listings'), ...money.map(t => find(t))])) as Row[][];
+  const places = new Set([...rows[1], ...rows[3]].map(r => (r.value as Lease | Purchase).listingId));
+  const paid = users.filter(r => (r.value as User).wallet || (r.value as User).subscription);
+  const taken = listings.filter(r => places.has((r.value as Listing).id) && ['Occupied', 'Reserved', 'Sold'].includes((r.value as Listing).status));
+  const backup = JSON.stringify({ users: paid.map(r => ({ id: (r.value as User).id, wallet: (r.value as User).wallet, subscription: (r.value as User).subscription })), listings: taken.map(r => ({ id: (r.value as Listing).id, status: (r.value as Listing).status })), ...Object.fromEntries(money.map((t, i) => [t, rows[i].map(r => r.value)])) });
+  const edits: Edit[] = [
+    ...money.flatMap((table, i) => rows[i].map(r => ({ table, id: keyOf(table, r.value as never), rev: r.rev, value: null }))),
+    ...paid.map(r => ({ table: 'users' as const, id: (r.value as User).id, rev: r.rev, value: { ...(r.value as User), wallet: 0, subscription: undefined } })),
+    ...taken.map(r => ({ table: 'listings' as const, id: (r.value as Listing).id, rev: r.rev, value: { ...(r.value as Listing), status: 'Available' as const, holds: undefined } })),
+  ];
+  const error = await unit([{ sql: `INSERT INTO ${PREFIX}backup (id, data) VALUES (?, ?)`, args: [REAL, backup] }, ...statements(edits)]);
+  // Another server can do this at the same moment. Then this one has nothing left to do.
+  if (error && !/malformed JSON|constraint/i.test(error)) throw new Error(`Turso error: ${error}`);
+}
+
 const turso: Backend = {
   async read(queries) {
     if (!queries.length) return [];
@@ -239,15 +277,7 @@ const turso: Backend = {
       : r.rows.map(x => ({ n: Number(x[0]), sum: Number(x[1]), by: x.slice(2) })));
   },
   async commit(edits) {
-    // The check after each change fails when the row was not at the expected `rev`, and that undoes the whole unit.
-    const check: Stmt = { sql: "SELECT json(CASE changes() WHEN 1 THEN '1' ELSE 'conflict' END)", args: [] };
-    const error = await unit(edits.flatMap(e => {
-      const name = PREFIX + e.table;
-      if (!e.value) return [{ sql: `DELETE FROM ${name} WHERE id = ? AND rev = ?`, args: [e.id, e.rev] }, check];
-      const cols = Object.keys(defs[e.table].cols), values = columnsOf(e.table, e.value), data = JSON.stringify(e.value);
-      if (e.rev === null) return [{ sql: `INSERT INTO ${name} (id, rev, data${cols.map(c => `, ${c}`).join('')}) VALUES (?, 1, ?${', ?'.repeat(cols.length)})`, args: [e.id, data, ...values] }];
-      return [{ sql: `UPDATE ${name} SET rev = rev + 1, data = ?${cols.map(c => `, ${c} = ?`).join('')} WHERE id = ? AND rev = ?`, args: [data, ...values, e.id, e.rev] }, check];
-    }));
+    const error = await unit(statements(edits));
     if (error && !/malformed JSON|constraint/i.test(error)) throw new Error(`Turso error: ${error}`);
     return !error;
   },
@@ -257,7 +287,8 @@ const turso: Backend = {
   },
   async start() {
     const isReady = () => sql({ sql: `SELECT 1 FROM ${PREFIX}meta WHERE id = ?`, args: [READY] }).then(([r]) => r.rows.length > 0, e => { if (/no such table/i.test(String(e))) return false; throw e; });
-    if (await isReady()) return;
+    const finish = async () => { if (!demoData()) await clearTestMoney(); };
+    if (await isReady()) return finish();
     await sql(...tableNames.flatMap(t => {
       const d = defs[t], name = PREFIX + t;
       return [
@@ -267,10 +298,11 @@ const turso: Backend = {
       ];
     }));
     // The old record stays where it is, as a backup.
-    const [old] = await sql({ sql: 'SELECT data FROM workspace WHERE id = ?', args: [`sixpaths:${MODE}:v5`] }).catch(e => { if (/no such table/i.test(String(e))) return [{ rows: [] as Value[][], changes: 0 }]; throw e; });
+    const [old] = await sql({ sql: 'SELECT data FROM workspace WHERE id = ?', args: ['sixpaths:store:v5'] }).catch(e => { if (/no such table/i.test(String(e))) return [{ rows: [] as Value[][], changes: 0 }]; throw e; });
     const saved = await turso.commit(await firstData(old.rows[0] ? (JSON.parse(String(old.rows[0][0])) as Store) : null));
     // Another server can win the race to fill the tables. That is fine, because it filled them with the same data.
     if (!saved && !(await isReady())) throw new Error('The database could not be prepared');
+    await finish();
   },
 };
 
@@ -278,8 +310,8 @@ const turso: Backend = {
 
 type Files = Record<Table, Record<string, Row>>;
 const folder = () => process.env.TMPDIR || process.env.TEMP || '/tmp';
-const FILE = () => path.join(folder(), `sixpaths_${MODE}_tables.json`);
-const OLD_FILE = () => path.join(folder(), `sixpaths_${MODE}_v5.json`);
+const FILE = () => path.join(folder(), 'sixpaths_store_tables.json');
+const OLD_FILE = () => path.join(folder(), 'sixpaths_store_v5.json');
 
 function matches(t: Table, r: Rows[Table], where: Where) {
   const cols = defs[t].cols as unknown as Record<string, (r: Rows[Table]) => Value>;

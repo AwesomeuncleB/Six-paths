@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { AlertTriangle, CalendarClock, CalendarDays, CreditCard, Home, LayoutGrid, Plus, Receipt, ShieldCheck, Wallet, Wrench } from 'lucide-react';
 import { VerificationPanel, VerifyBanner } from './verify';
 import { verificationProgress } from '@/lib/verification';
-import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
+import { WaitingPayments, Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { coverOf } from '@/lib/listing-photos';
 import { StatusPill } from '@/components/site/listing-card';
 import { PayDialog } from '@/components/site/pay-dialog';
@@ -69,6 +69,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
 
       {tab === 'overview' && <>
         <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
+        <WaitingPayments list={view.waiting} />
         {lease && daysLeft <= 90 && (
           <div className={`flex flex-wrap items-center gap-3 rounded-2xl border p-4 ${noticeTone}`}>
             <AlertTriangle className="size-5 shrink-0" />

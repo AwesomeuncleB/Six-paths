@@ -3,7 +3,7 @@ import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePl
 import { newReference, payMode } from './gateway';
 import { activeUnits, listerShare, offerFor, planNow, tierIds, tierNow, tiersOf, unitsOf } from './plans';
 import { hashCode, messenger, newCode, type Message } from './messenger';
-import { inviteEmail, statusEmail, verifyEmail } from './emails';
+import { inviteEmail, paymentEmail, statusEmail, verifyEmail } from './emails';
 import { adminMay, adminsFor, areaIds, areas, isSuper, suspendReasons, type Area } from './access';
 import { hashPassword } from './auth';
 import { limit } from './limit';
@@ -65,6 +65,9 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
   z.object({ type: z.literal('submitCheck'), check: z.enum(['id', 'address', 'company', 'authority', 'ownership']), details: text(300), file: text(200) }),
   z.object({ type: z.literal('reviewCheck'), userId: id, check: z.enum(['email', 'phone', 'id', 'address', 'company', 'authority', 'ownership']), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
+  z.object({ type: z.literal('confirmReceipt'), id }),
+  z.object({ type: z.literal('rejectReceipt'), id, reason: z.string().trim().min(5).max(300) }),
+  z.object({ type: z.literal('bankAccount'), bank: text(60), name: text(100), number: z.string().trim().regex(/^\d{10}$/) }),
   z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
   z.object({ type: z.literal('payPlan'), tier: z.enum(tierIds), amount: z.number().int().positive(), method: method.exclude(['wallet']) }),
 ]);
@@ -87,6 +90,8 @@ function needRoom(s: Store, lister: User | null | undefined, units: number, mine
   const more = tiersOf(s.settings).find(t => t.limit >= activeOf(s, lister.id) + units);
   fail(`This needs ${units} place${units === 1 ? '' : 's'}, and ${mine ? 'your' : `the ${lister.name}`} ${tier.name} plan has ${left} left. ${mine ? `Turn off another listing${more ? `, or move to ${more.name} under Plan and billing` : ''}.` : 'Ask them to turn off a listing or change plan.'}`);
 }
+/** Gives the place back when a payment is confirmed or rejected. */
+export const dropHold = (s: Store, ref: string) => s.listings.forEach(l => { if (l.holds?.some(h => h.ref === ref)) { l.holds = l.holds.filter(h => h.ref !== ref); if (!l.holds.length) l.holds = undefined; } });
 const uid = () => crypto.randomUUID().slice(0, 12);
 const nowIso = () => new Date().toISOString();
 const addMonths = (iso: string, months: number) => { const d = new Date(iso); d.setMonth(d.getMonth() + months); return d.toISOString(); };
@@ -113,8 +118,8 @@ function notify(s: Store, userId: string, text: string) {
 }
 const notifyAdmins = (s: Store, area: Area, text: string) => adminsFor(s, area).forEach(a => notify(s, a.id, text));
 
-/** How a card, transfer or USSD payment runs. Without it, the payment is a test payment. */
-export type Pay = { quote: true } | { quote?: false; reference: string; amount: number; method: PaymentMethod };
+/** How a card, transfer or USSD payment runs. Without it, the payment is a test payment. A `reference` belongs to a payment that already keeps a place. */
+export type Pay = { quote: true; reference?: string } | { quote?: false; reference: string; amount: number; method: PaymentMethod };
 /** Thrown by a quote run at the point of payment: every check has passed and nothing has changed yet. */
 export class Quote extends Error {
   constructor(public amount: number, public label: string, public listingId: string | null) { super('Quote'); }
@@ -154,6 +159,13 @@ function getListing(s: Store, listingId: string, flow?: string) {
   const l = s.listings.find(x => x.id === listingId) ?? fail('Listing not found.');
   if (flow && flowOf(l) !== flow) fail('This listing does not support that payment.');
   return l;
+}
+
+const heldMessage = (l: Listing, u: User, ref?: string) => (l.holds?.some(h => h.ref !== ref && h.userId === u.id)
+  ? 'You already sent a payment for this. We are checking it.' : 'Somebody has paid for this, and we are checking the payment. Please try again later.');
+/** Stops when somebody else's payment for this listing is being checked. */
+function needFree(l: Listing, u: User, ref?: string) {
+  if (l.holds?.some(h => h.ref !== ref)) fail(heldMessage(l, u, ref));
 }
 
 /** A listing by a suspended person is off the market until the account opens again. */
@@ -209,7 +221,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (c?.codeExpires && new Date(c.codeExpires).getTime() - Date.now() > 9 * 60_000) fail('A code was just sent. Wait a minute before asking for another.');
       limit(s, `code:${u.id}:${a.check}`, 5);
       const channel = a.check === 'email' ? 'email' : 'sms';
-      if (messenger.simulated(channel) && process.env.MONNIFY_ENV === 'live') {
+      if (messenger.simulated(channel) && !['test', 'sandbox'].includes(payMode())) {
         // Real money and no way to send codes: showing the code would prove nothing, so a person checks instead.
         if (c?.status === 'Submitted') fail('We are already checking this.');
         const to = a.check === 'email' ? u.email : u.phone;
@@ -275,6 +287,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const l = getListing(s, a.listingId, 'rent');
       if (l.status !== 'Available') fail('This space is no longer available.');
       needOpen(l);
+      needFree(l, u, pay?.reference);
       const q = rentQuote(l, a.plan);
       const plan = rentPlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -322,10 +335,13 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (flow === 'shortlet' && l.maxGuests && a.count > l.maxGuests) fail(`This shortlet hosts up to ${l.maxGuests} guests.`);
       const clash = s.bookings.some(b => b.listingId === l.id && b.status !== 'Cancelled' && flow === 'shortlet' && a.checkIn < b.checkOut.slice(0, 10) && a.checkOut > b.checkIn.slice(0, 10));
       if (clash) fail('Those dates are already booked. Try other dates.');
+      const held = (l.holds ?? []).filter(h => h.ref !== pay?.reference && h.from! < a.checkOut && h.to! > a.checkIn);
+      if (held.length && flow === 'shortlet') fail(heldMessage(l, u, pay?.reference));
       if (flow === 'hotel') {
         const rooms = l.rooms ?? 1;
         const taken = Array.from({ length: nights }, (_, i) => new Date(new Date(a.checkIn).getTime() + i * DAY).toISOString().slice(0, 10))
-          .map(day => s.bookings.filter(b => b.listingId === l.id && b.status !== 'Cancelled' && b.checkIn.slice(0, 10) <= day && b.checkOut.slice(0, 10) > day).reduce((t, b) => t + b.rooms, 0));
+          .map(day => s.bookings.filter(b => b.listingId === l.id && b.status !== 'Cancelled' && b.checkIn.slice(0, 10) <= day && b.checkOut.slice(0, 10) > day)
+            .reduce((t, b) => t + b.rooms, 0) + held.filter(h => h.from! <= day && h.to! > day).reduce((t, h) => t + (h.rooms ?? 1), 0));
         const free = rooms - Math.max(...taken);
         if (a.count > free) fail(free > 0 ? `Only ${free} room${free === 1 ? ' is' : 's are'} free on those dates.` : 'Those dates are fully booked. Try other dates.');
       }
@@ -355,6 +371,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const l = getListing(s, a.listingId, 'sale');
       if (l.status !== 'Available') fail('This property is no longer available.');
       needOpen(l);
+      needFree(l, u, pay?.reference);
       const q = saleQuote(l, a.plan);
       const plan = salePlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'sale', `${l.title}: ${q.lines[0].label}`, l.id);
@@ -561,13 +578,16 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
     case 'payPlan': {
       const u = need(user, 'agent');
       const tier = tiersOf(s.settings).find(t => t.id === a.tier)!;
+      const paid = !!pay && !pay.quote;
       const offer = offerFor(s.settings, u, tier, activeOf(s, u.id));
-      if (offer.kind === 'no') fail(offer.reason);
+      // An admin can confirm a transfer days later. The month was paid for, so the checks of the day do not stop it.
+      const same = tierNow(s.settings, u)?.id === tier.id;
+      if (offer.kind === 'no' && !paid) fail(offer.reason);
       // The unused days get fewer at midnight, so a price from a moment ago can differ by one day.
       const oneDay = Math.ceil((u.subscription?.price ?? 0) / 30);
-      if (Math.abs(a.amount - offer.due) > (offer.credit ? oneDay : 0)) fail('The price has changed. Refresh the page and try again.');
+      if (offer.kind !== 'no' && !paid && Math.abs(a.amount - offer.due) > (offer.credit ? oneDay : 0)) fail('The price has changed. Refresh the page and try again.');
       const now = nowIso();
-      const paidUntil = addMonths(offer.kind === 'renew' ? u.subscription!.paidUntil : now, 1);
+      const paidUntil = addMonths(same ? u.subscription!.paidUntil : now, 1);
       const reference = await charge(pay, s, u, a.amount, a.method, 'subscription', `${tier.name} plan, one month`, null);
       u.subscription = { paidUntil, tier: tier.id, price: tier.price };
       const day = new Date(paidUntil).toLocaleDateString('en-GB');
@@ -575,12 +595,30 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       notifyAdmins(s, 'payouts', `${u.name} paid ${money(a.amount)} for the ${tier.name} plan.`);
       return { message: `Your ${tier.name} plan is paid until ${day}. You now have room for ${tier.limit} active listings.`, reference };
     }
+    // lib/manual.ts runs this one, because it runs the payer's own action.
+    case 'confirmReceipt': return fail('This payment could not be confirmed here.');
+    case 'rejectReceipt': {
+      const admin = need(user, 'admin');
+      const i = s.intents.find(x => x.reference === a.id && x.manual) ?? fail('Payment not found.');
+      if (i.status !== 'Review') fail('Somebody already handled this payment.');
+      const payer = s.users.find(u => u.id === i.userId) ?? fail('User not found.');
+      i.status = 'Rejected';
+      i.manual = { ...i.manual, reason: a.reason, by: admin.name };
+      dropHold(s, i.reference);
+      notify(s, payer.id, `We could not confirm your payment of ${money(i.amount)} for "${i.label}". ${a.reason}`);
+      return { message: `Payment ${i.reference} rejected.`, send: { channel: 'email', to: payer.email, ...paymentEmail('rejected', { label: i.label, amount: money(i.amount), reference: i.reference, note: a.reason }) } };
+    }
+    case 'bankAccount': {
+      need(user, 'admin');
+      s.settings = { ...s.settings, bank: { bank: a.bank, name: a.name, number: a.number } };
+      return { message: `Customers now pay into ${a.bank}, account ending ${a.number.slice(-4)}.` };
+    }
     case 'settings': {
       need(user, 'admin');
       if (a.agentShare > a.commissionTotal) fail("The agent's share cannot be more than the total commission.");
       const byId = tierIds.map(t => a.tiers.find(x => x.id === t) ?? fail('Enter a price and a limit for each plan.'));
       if (byId.some((t, i) => i && (t.price <= byId[i - 1].price || t.limit <= byId[i - 1].limit))) fail('Each plan must cost more and hold more listings than the one before it.');
-      s.settings = { commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, tiers: byId };
+      s.settings = { ...s.settings, commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, tiers: byId };
       return { message: 'Settings saved. They apply to new deals.' };
     }
   }

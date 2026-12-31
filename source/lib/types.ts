@@ -29,6 +29,8 @@ export type Listing = {
   hidden?: boolean;
   /** True when the lister turned it off. It does not show on the site and takes no place in a plan. */
   off?: boolean;
+  /** Payments that we are checking. They keep the place for the payer. Stays have dates. */
+  holds?: { ref: string; userId: string; from?: string; to?: string; rooms?: number }[];
   /** When the listing went back on the market. Not set means it did not change since it was added. */
   changedAt?: string;
   /** IDs of uploaded photos, main photo first. */
@@ -239,11 +241,13 @@ export type Settings = {
   agentShare: number;
   /** Six Paths' fee on repair jobs, in percent. Structure still to be decided. */
   repairFee: number;
+  /** Where customers send bank transfers. Not set: transfers are closed. */
+  bank?: { bank: string; name: string; number: string };
   /** Monthly tiers for listers: price in Naira, and how many listings fit. Not set means the prices in lib/plans.ts. */
   tiers?: { id: TierId; price: number; limit: number }[];
 };
 
-/** A payment sent to Monnify. The action runs only after Monnify confirms the money. */
+/** A payment that waits for proof. The action runs only after Monnify or an admin confirms the money. */
 export type PaymentIntent = {
   reference: string;
   /** Monnify's own reference. */
@@ -254,7 +258,9 @@ export type PaymentIntent = {
   label: string;
   listingId: string | null;
   /** Credited: paid, but the action was no longer possible, so the money went to the wallet. */
-  status: 'Pending' | 'Done' | 'Credited';
+  status: 'Pending' | 'Review' | 'Rejected' | 'Done' | 'Credited';
+  /** Bank transfers that an admin checks. `receipt` is the ID of the file. */
+  manual?: { receipt?: string; type?: 'jpg' | 'pdf'; sender?: string; sentAt?: string; reason?: string; by?: string };
   /** What the payer sees when it is finished. */
   message?: string;
   createdAt: string;

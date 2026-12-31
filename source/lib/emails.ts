@@ -71,6 +71,17 @@ export const inviteEmail = (name: string, access: string[]) => build({
   note: 'If you did not expect this, ignore this email.',
 });
 
+type Paid = { label: string; amount: string; reference: string; note?: string };
+export const paymentEmail = (kind: 'confirmed' | 'credited' | 'rejected', { label, amount, reference, note = '' }: Paid) => build({
+  confirmed: { subject: 'We confirmed your payment', preview: `${amount} received.`, title: 'Payment confirmed', body: [`We received ${amount} for "${label}".`, note, `Reference: ${reference}`], button: { label: 'Open my dashboard', path: '/dashboard' } },
+  credited: { subject: 'Your payment is in your wallet', preview: `${amount} received.`, title: 'Your money is in your wallet', body: [`We received ${amount} for "${label}".`, note, `Reference: ${reference}`], button: { label: 'Open my dashboard', path: '/dashboard' } },
+  rejected: { subject: 'We could not confirm your payment', preview: 'See the reason and what to do.', title: 'We could not confirm your payment', body: [`This is about ${amount} for "${label}".`, `Reason: ${note}`, `Reference: ${reference}`, 'If you paid, open the payment and send the correct receipt.'], button: { label: 'Open this payment', path: `/payments/${reference}` } },
+}[kind]);
+export const receiptEmail = (who: string, { label, amount, reference }: Paid) => build({
+  subject: `Payment to check: ${amount}`, preview: `${who} sent a receipt.`, title: 'A payment is waiting for you', body: [`${who} sent a receipt of ${amount} for "${label}".`, `Reference: ${reference}`, 'Look for the money in the bank account before you confirm it.'],
+  button: { label: 'Check the payment', path: `/signin?next=${encodeURIComponent('/dashboard?tab=payouts')}`, base: adminUrl() },
+});
+
 export const planEndsEmail = (plan: string, until: string) => build({
   subject: `Your ${plan} plan ends soon`, preview: 'Renew it to keep your places.', title: `Your ${plan} plan ends on ${new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
   body: ['Renew it for another month to keep your full commission. If you do not renew, the percentage plan starts on that day. Your listings stay live.'],

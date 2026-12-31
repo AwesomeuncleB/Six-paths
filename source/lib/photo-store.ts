@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { find, read, sql, tursoConfig } from './db';
 
-/** Uploaded photos, kept beside the main record in the same database, one row each. Local work uses a temp folder. */
+/** Uploaded photos and payment receipts, kept beside the main record in the same database, one row each. Local work uses a temp folder. */
 const DIR = path.join(process.env.TMPDIR || process.env.TEMP || '/tmp', 'sixpaths_photos');
 
 const noTable = (e: unknown) => /no such table/i.test(String(e));
@@ -32,10 +32,14 @@ export async function loadPhoto(id: string): Promise<Uint8Array<ArrayBuffer> | n
   return data ? new Uint8Array(Buffer.from(String(data), 'base64')) : null;
 }
 
+export async function removeFile(id: string) {
+  if (tursoConfig()) await sql({ sql: 'DELETE FROM photos WHERE id = ?', args: [id] });
+  else fs.rmSync(path.join(DIR, id), { force: true });
+}
+
 /** Deletes a photo, unless a listing or a profile still shows it. */
 export async function deleteUnused(id: string) {
   const [listings, users] = await read(find('listings', { photos: { has: id } }, { limit: 1 }), find('users', { photo: id }, { limit: 1 }));
   if (listings.length || users.length) return;
-  if (tursoConfig()) await sql({ sql: 'DELETE FROM photos WHERE id = ?', args: [id] });
-  else fs.rmSync(path.join(DIR, id), { force: true });
+  await removeFile(id);
 }

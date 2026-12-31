@@ -1,4 +1,5 @@
 import { hasDatabase } from './db';
+import { demoData } from './demo';
 import type { PaymentMethod } from './types';
 
 /**
@@ -6,10 +7,13 @@ import type { PaymentMethod } from './types';
  * reach this site. Set MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE to turn it on, and
  * MONNIFY_ENV=live for real money. lib/payments.ts starts and confirms each payment.
  *
- * test: no keys, every payment succeeds and no money moves. sandbox: Monnify's test system.
- * live: real money. closed: live keys, but the site is not safe to take money yet.
+ * manual: real money by bank transfer. The payer sends a receipt and an admin confirms it (lib/manual.ts). This is
+ *   what a hosted site uses until Monnify is live. live: real money through Monnify. closed: real payments were asked
+ *   for, but the site is not safe to take money yet.
+ * On a local copy or a test site only (lib/demo.ts): test, where every payment succeeds and no money moves, and
+ *   sandbox, which is Monnify's test system.
  */
-export type PayMode = 'test' | 'sandbox' | 'live' | 'closed';
+export type PayMode = 'test' | 'sandbox' | 'manual' | 'live' | 'closed';
 
 function config() {
   const { MONNIFY_API_KEY: key, MONNIFY_SECRET_KEY: secret, MONNIFY_CONTRACT_CODE: contract, MONNIFY_BASE_URL } = process.env;
@@ -19,10 +23,10 @@ function config() {
 
 export function payMode(): PayMode {
   const cfg = config();
-  // Live was asked for, so missing keys must not fall back to test payments that always succeed.
-  if (!cfg) return process.env.MONNIFY_ENV === 'live' ? 'closed' : 'test';
-  if (!cfg.live) return 'sandbox';
-  if (process.env.AUTH_SECRET && hasDatabase()) return 'live';
+  if (demoData()) return cfg ? 'sandbox' : 'test';
+  // Live was asked for, so missing keys must not fall back to something else.
+  if (process.env.MONNIFY_ENV === 'live' && !cfg) return 'closed';
+  if (process.env.AUTH_SECRET && hasDatabase()) return cfg?.live ? 'live' : 'manual';
   console.error('Payments are closed: set AUTH_SECRET and connect a database before you take real money.');
   return 'closed';
 }

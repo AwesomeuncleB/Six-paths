@@ -12,6 +12,7 @@ import { categories } from '@/lib/catalog';
 import type { Category } from '@/lib/types';
 import { organization, seo, website } from '@/lib/seo';
 import { browsePath } from '@/lib/urls';
+import { payMode } from '@/lib/gateway';
 import { countIn, homeListings, openCounts } from '@/lib/listings';
 import { tick } from '@/lib/tick';
 
@@ -128,7 +129,7 @@ export default async function HomePage() {
             ))}
           </ul>
           <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            {methods.map(([Icon, label]) => <li key={label} className="flex items-center gap-2"><Icon aria-hidden className="size-5 text-text-muted" strokeWidth={1.5} />{label}</li>)}
+            {(payMode() === 'manual' ? methods.filter(([, x]) => x !== 'Card' && x !== 'USSD') : methods).map(([Icon, label]) => <li key={label} className="flex items-center gap-2"><Icon aria-hidden className="size-5 text-text-muted" strokeWidth={1.5} />{label}</li>)}
           </ul>
         </div>
       </section>

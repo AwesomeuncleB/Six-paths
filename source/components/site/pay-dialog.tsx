@@ -12,23 +12,26 @@ import type { PaymentMethod } from '@/lib/types';
 const notes: Partial<Record<PayMode, string>> = {
   test: 'Test mode: no real money moves. The payment is recorded as successful.',
   sandbox: 'Test mode: the Monnify test page opens. No real money moves.',
-  closed: 'Card, transfer and USSD payments are not open yet.',
+  manual: 'You pay into our bank account and upload your receipt. Your payment counts when we confirm it.',
+  closed: 'Payments are not open yet. Contact us to pay.',
 };
 const methodIcon = { card: CreditCard, transfer: Landmark, ussd: Smartphone, wallet: Wallet };
 
 /**
- * Checkout used by every payment in the app. The wallet pays here. Card, transfer and USSD go to Monnify's page,
+ * Checkout used by every payment in the app. The wallet pays here. A bank transfer continues on /payments/[reference].
+ * With Monnify, card, transfer and USSD go to Monnify's page,
  * which sends the payer back to /payments/[reference]. Without Monnify keys they are test payments and finish here.
  */
 export function PayDialog({ open, onClose, title, lines, dueNow, summary, wallet, allowWallet = true, onPay }: {
   open: boolean; onClose: () => void; title: string; lines: QuoteLine[]; dueNow: number; summary?: string;
   wallet?: number; allowWallet?: boolean; onPay: (m: PaymentMethod) => Promise<ActionResult | null>;
 }) {
-  const [method, setMethod] = useState<PaymentMethod>('card');
   const mode = usePayMode();
+  const manual = mode === 'manual';
+  const [method, setMethod] = useState<PaymentMethod>(manual ? 'transfer' : 'card');
   const [stage, setStage] = useState<'choose' | 'paying' | 'done'>('choose');
   const [result, setResult] = useState<ActionResult | null>(null);
-  const options = methods.filter(m => m.id !== 'wallet' || (allowWallet && wallet !== undefined));
+  const options = methods.filter(m => (m.id === 'wallet' ? allowWallet && wallet !== undefined : !manual || m.id === 'transfer'));
   const closed = mode === 'closed' && method !== 'wallet';
   const short = method === 'wallet' && (wallet ?? 0) < dueNow;
 
@@ -88,7 +91,7 @@ export function PayDialog({ open, onClose, title, lines, dueNow, summary, wallet
                     <label key={m.id} className={`flex cursor-pointer flex-col gap-1 rounded-card has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark border p-3 text-sm transition-colors ${method === m.id ? 'border-text bg-cream ring-1 ring-text' : 'border-line hover:border-line-input'}`}>
                       <input type="radio" name="method" className="sr-only" checked={method === m.id} onChange={() => setMethod(m.id)} />
                       <span className="flex items-center gap-2 font-semibold"><Icon className="size-4 text-gold-dark" />{m.label}</span>
-                      <span className="text-sm text-text-muted">{m.id === 'wallet' ? `Balance ${money(wallet ?? 0)}` : m.hint}</span>
+                      <span className="text-sm text-text-muted">{m.id === 'wallet' ? `Balance ${money(wallet ?? 0)}` : manual ? 'Pay into our account' : m.hint}</span>
                     </label>
                   );
                 })}
@@ -96,12 +99,12 @@ export function PayDialog({ open, onClose, title, lines, dueNow, summary, wallet
             </fieldset>
             <p className="text-sm text-text-muted">
               {method === 'card' && 'You will enter your card on the secure Monnify page.'}
-              {method === 'transfer' && 'A one-time account number is generated for this payment. Your payment is confirmed once the transfer lands.'}
+              {method === 'transfer' && (manual ? 'The next page shows our account number and your reference.' : 'A one-time account number is generated for this payment. Your payment is confirmed once the transfer lands.')}
               {method === 'ussd' && 'Choose USSD on the Monnify page. You will get a short code to dial.'}
               {method === 'wallet' && (short ? 'Your wallet balance is too low. Top up from your dashboard or choose another method.' : 'The amount is taken from your Six Paths wallet straight away.')}
             </p>
             {notes[mode] && method !== 'wallet' && <div className="flex items-start gap-2 rounded-card border border-warning-line bg-warning-soft p-3 text-sm text-warning"><ShieldCheck className="mt-0.5 size-4 shrink-0" />{notes[mode]}</div>}
-            <Button onClick={pay} disabled={short || closed} loading={stage === 'paying'} className="w-full">Pay {money(dueNow)}</Button>
+            <Button onClick={pay} disabled={short || closed} loading={stage === 'paying'} className="w-full">{manual && method === 'transfer' ? 'Continue to bank transfer' : `Pay ${money(dueNow)}`}</Button>
           </>
         )}
       </DialogContent>

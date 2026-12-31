@@ -3,6 +3,7 @@ import { actionSchema, runAction, type Action } from '@/lib/actions';
 import { readSession, userOf } from '@/lib/auth';
 import { find, read, type Query } from '@/lib/db';
 import { limitsNamed, limitVisitor, visitorNames, visitorOf } from '@/lib/limit';
+import { confirmReceipt } from '@/lib/manual';
 import { messenger } from '@/lib/messenger';
 import { siteOrigin } from '@/lib/origin';
 import { needsCheckout, startPayment } from '@/lib/payments';
@@ -16,6 +17,13 @@ type Session = Awaited<ReturnType<typeof readSession>>;
 async function pay(action: Action & { method: 'card' | 'transfer' | 'ussd' }, session: Session, origin: string) {
   const [users] = await read(find('users', { id: session?.userId ?? '' }));
   return startPayment(userOf(users, session)?.id ?? null, action, origin);
+}
+
+async function confirm(reference: string, session: Session) {
+  const [users] = await read(find('users', { id: session?.userId ?? '' }));
+  const admin = userOf(users, session);
+  if (!admin) throw new AppError('Please sign in first.');
+  return confirmReceipt(admin.id, reference);
 }
 
 async function act(action: Action, session: Session, request: Request) {
@@ -33,7 +41,7 @@ export async function POST(request: Request) {
     const action = actionSchema.parse(await request.json());
     const session = await readSession();
     await tick();
-    const { removed, send, ...reply } = needsCheckout(action) ? await pay(action, session, siteOrigin(request)) : await act(action, session, request);
+    const { removed, send, ...reply } = needsCheckout(action) ? await pay(action, session, siteOrigin(request)) : action.type === 'confirmReceipt' ? await confirm(action.id, session) : await act(action, session, request);
     if (send) {
       const sent = await messenger.send(send);
       // A code that did not arrive is a failure. For other messages the change itself is done.
