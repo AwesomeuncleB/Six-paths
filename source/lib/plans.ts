@@ -6,6 +6,8 @@ import type { Listing, Settings, User } from './types';
  *   each deal. Everybody starts here.
  * - Monthly: Starter, Growth or Business. The lister pays for a month first, and then has room for a number of active
  *   listings. Six Paths takes no share of deals while the month is paid.
+ * - Enterprise: for more listings than Business. The lister contacts Six Paths, and the super admin records the agreed
+ *   price and number of listings.
  * When a paid month ends without renewal, the free plan applies again. One listing stays live, and the others are turned
  * off until the lister pays for a plan (`paused`).
  */
@@ -13,11 +15,13 @@ export type PlanId = 'percentage' | 'monthly';
 export const tierIds = ['tier-1', 'tier-2', 'tier-3'] as const;
 export type TierId = (typeof tierIds)[number];
 export type Tier = { id: TierId; name: string; price: number; limit: number };
+/** The paid plan that somebody has now. */
+export type PaidPlan = Omit<Tier, 'id'> & { id: TierId | 'enterprise' };
 
 const defaults: Tier[] = [
   { id: 'tier-1', name: 'Starter', price: 10_000, limit: 10 },
   { id: 'tier-2', name: 'Growth', price: 20_000, limit: 30 },
-  { id: 'tier-3', name: 'Business', price: 25_000, limit: 100 },
+  { id: 'tier-3', name: 'Business', price: 25_000, limit: 80 },
 ];
 /** The tiers, with the prices and limits that the super admin set. */
 export const tiersOf = (s: Pick<Settings, 'tiers'>): Tier[] => defaults.map(t => ({ ...t, ...s.tiers?.find(x => x.id === t.id) }));
@@ -46,8 +50,10 @@ export const planNow = (u: Who | null | undefined, now = new Date().toISOString(
   u?.subscription && u.subscription.paidUntil > now ? 'monthly' : 'percentage';
 
 /** The tier that is paid for now, or null on the percentage plan. A month from before the tiers counts as the largest one. */
-export function tierNow(s: Pick<Settings, 'tiers'>, u: Who): Tier | null {
+export function tierNow(s: Pick<Settings, 'tiers'>, u: Who): PaidPlan | null {
   if (planNow(u) === 'percentage') return null;
+  const { tier, limit, price } = u.subscription!;
+  if (tier === 'enterprise') return { id: tier, name: 'Enterprise', price: price ?? 0, limit: limit ?? 0 };
   const tiers = tiersOf(s);
   return tiers.find(t => t.id === u.subscription!.tier) ?? tiers[2];
 }

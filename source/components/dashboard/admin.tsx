@@ -122,7 +122,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
           row={(c, p) => [shortDate(c.date), p.places[c.listingId]?.title ?? '', c.deal, p.people[c.agentId ?? ''] ?? 'Six Paths', <span key="v" className="tabular">{money(c.dealValue)}</span>, <span key="a" className="tabular">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>, <StatusPill key="s" status={c.status} />]} />
       </>}
 
-      {tab === 'people' && <PeoplePanel />}
+      {tab === 'people' && <PeoplePanel boss={view.boss} />}
 
       {tab === 'settings' && (
         <Panel title="Commission and fees" description="Changes apply to new deals only.">

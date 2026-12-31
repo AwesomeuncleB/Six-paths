@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Phone } from 'lucide-react';
 import { Modal, Panel, SmallButton, Table } from './ui';
 import { PayDialog } from '@/components/site/pay-dialog';
 import { daysBetween, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
+import { company, dialable } from '@/lib/company';
 import { FREE_LISTINGS, listerShare, offerFor, planOf, tierNow, tiersOf, type Tier } from '@/lib/plans';
 import type { AgentView } from '@/lib/views';
 
@@ -21,14 +22,20 @@ export function Room({ used, limit }: { used: number; limit: number }) {
   );
 }
 
+/** How to ask for an Enterprise plan. */
+export function EnterpriseContact() {
+  return <a href={`tel:${dialable(company.phones[0])}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold hover:border-ink/40"><Phone className="size-3.5" />Call {company.phones[0]}</a>;
+}
+
 /** Opens in place of the form for a new listing when the plan is full. */
 export function UpgradeDialog({ view, open, onClose, onPlans, onListings }: { view: AgentView; open: boolean; onClose: () => void; onPlans: () => void; onListings: () => void }) {
-  const plan = planOf(view.settings, view.user), more = tiersOf(view.settings).filter(t => t.limit > plan.limit);
+  const plan = planOf(view.settings, view.user), more = tiersOf(view.settings).filter(t => t.limit > plan.limit), business = tiersOf(view.settings)[2];
   return (
-    <Modal open={open} onClose={onClose} title={more.length ? 'Choose a plan to add more' : 'Your plan is full'} description={`You use ${view.used} of ${plan.limit} active listing${plan.limit === 1 ? '' : 's'} in the ${plan.name} plan.`}>
-      {more.length > 0 && <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+    <Modal open={open} onClose={onClose} title="Choose a plan to add more" description={`You use ${view.used} of ${plan.limit} active listing${plan.limit === 1 ? '' : 's'} in the ${plan.name} plan.`}>
+      <ul className="divide-y divide-border rounded-xl border border-border bg-card">
         {more.map(t => <li key={t.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm"><span><span className="block font-semibold">{t.name}</span><span className="text-muted-foreground">Up to {t.limit} active listings</span></span><span className="tabular whitespace-nowrap font-semibold">{money(t.price)} <span className="font-normal text-muted-foreground">/ month</span></span></li>)}
-      </ul>}
+        <li className="flex items-center justify-between gap-4 px-4 py-3 text-sm"><span><span className="block font-semibold">Enterprise</span><span className="text-muted-foreground">More than {business.limit} active listings</span></span><EnterpriseContact /></li>
+      </ul>
       <div className="flex flex-wrap gap-2">
         {more.length > 0 && <SmallButton onClick={onPlans}>See plans</SmallButton>}
         <SmallButton variant="outline" onClick={onListings}>Turn off a listing instead</SmallButton>
@@ -44,6 +51,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
   const [bill, setBill] = useState<Bill | null>(null);
   const [open, setOpen] = useState(false);
   const { settings, user, used } = view;
+  const business = tiersOf(settings)[2];
   const current = tierNow(settings, user);
   const share = listerShare(settings, 'percentage');
   const card = (on: boolean) => `flex flex-col rounded-xl border p-5 ${on ? 'border-gold ring-1 ring-gold' : 'border-border'}`;
@@ -61,7 +69,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
         </div>
         <h3 className="mt-6 font-semibold">Monthly plans</h3>
         <p className="text-sm text-muted-foreground">You pay for the month first. You keep the full {settings.commissionTotal}% commission on every deal.</p>
-        <div className="mt-3 grid gap-4 md:grid-cols-3">
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {tiersOf(settings).map(t => {
             const offer = offerFor(settings, user, t, used);
             return (
@@ -78,6 +86,12 @@ export function PlanPanel({ view }: { view: AgentView }) {
               </div>
             );
           })}
+          <div className={card(current?.id === 'enterprise')}>
+            <div className="flex items-center justify-between gap-2"><h4 className="font-semibold">Enterprise</h4>{current?.id === 'enterprise' && now}</div>
+            <p className="mt-2 text-2xl font-semibold">Contact us</p>
+            <p className="mt-2 flex-1 text-sm">{current?.id === 'enterprise' ? `Up to ${current.limit} active listings` : `For more than ${business.limit} active listings. We agree the price and the number of listings with you.`}</p>
+            <div className="mt-4"><EnterpriseContact /></div>
+          </div>
         </div>
         <p className="mt-4 text-sm text-muted-foreground">There is no automatic charge. If you do not renew, you move to the Free plan when your paid month ends. One listing stays on the site, and we turn off the others until you pay for a plan. </p>
         <p className="mt-2 text-sm text-muted-foreground">How we count: each active property is one listing, and each hotel room is one listing. Sold properties and listings that you turned off do not count.</p>

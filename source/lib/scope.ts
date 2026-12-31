@@ -28,7 +28,7 @@ function target(a: Action): Query | null {
 export async function loadFor(w: Work, userId: string | null, a: Action, ...extra: Query[]) {
   await w.load(
     find('meta'), find('users', { role: 'admin' }),
-    byId('users', userId, 'userId' in a && a.userId, a.type === 'assignRepair' && a.repairerId, ['userStatus', 'suspendUser', 'adminAccess'].includes(a.type) && 'id' in a && a.id),
+    byId('users', userId, 'userId' in a && a.userId, a.type === 'assignRepair' && a.repairerId, ['userStatus', 'suspendUser', 'adminAccess', 'enterprisePlan'].includes(a.type) && 'id' in a && a.id),
     'listingId' in a && byId('listings', a.listingId),
     target(a),
     a.type === 'addAdmin' && find('users', { email: a.email }),
@@ -57,7 +57,7 @@ export async function loadFor(w: Work, userId: string | null, a: Action, ...extr
   if (lister && !s.users.some(u => u.id === lister)) await w.load(byId('users', lister));
   // Every plan limits active listings, so these actions need to count them. The lock stops two actions at the same
   // moment from both taking the last place.
-  const owner = a.type === 'payPlan' ? userId : a.type === 'createListing' ? (s.users.find(u => u.id === userId)?.role === 'agent' ? userId : a.listing.agentId) : a.type === 'listingActive' || a.type === 'listingStatus' ? lister : null;
+  const owner = a.type === 'payPlan' ? userId : a.type === 'enterprisePlan' ? a.id : a.type === 'createListing' ? (s.users.find(u => u.id === userId)?.role === 'agent' ? userId : a.listing.agentId) : a.type === 'listingActive' || a.type === 'listingStatus' ? lister : null;
   if (owner) {
     w.lock('users', owner);
     await w.load(find('listings', { agent_id: owner, status: { not: 'Sold' } }));

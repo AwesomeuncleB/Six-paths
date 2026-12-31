@@ -74,6 +74,7 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rejectReceipt'), id, reason: z.string().trim().min(5).max(300) }),
   z.object({ type: z.literal('bankAccount'), bank: text(60), name: text(100), number: z.string().trim().regex(/^\d{10}$/) }),
   z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
+  z.object({ type: z.literal('enterprisePlan'), id, limit: z.number().int().min(1).max(10_000), months: z.number().int().min(1).max(12), amount: z.number().min(1000).max(1e9) }),
   z.object({ type: z.literal('payPlan'), tier: z.enum(tierIds), amount: z.number().int().positive(), method: method.exclude(['wallet']) }),
 ]);
 
@@ -95,8 +96,8 @@ function needRoom(s: Store, lister: User | null | undefined, units: number, mine
   const need = `This needs ${units} place${units === 1 ? '' : 's'}, and ${mine ? 'your' : `the ${lister.name}`} ${plan.name} plan has ${left} left.`;
   if (!mine) fail(`${need} Ask them to turn off a listing or change plan.`);
   const off = used ? 'Turn off another listing' : '';
-  const move = more ? `${off ? 'move' : 'Move'} to ${more.name} under Plan and billing` : '';
-  fail(`${need} ${[off, move].filter(Boolean).join(', or ') || 'Contact Six Paths'}.`);
+  const move = more ? `${off ? 'move' : 'Move'} to ${more.name} under Plan and billing` : `${off ? 'contact' : 'Contact'} us about an Enterprise plan`;
+  fail(`${need} ${[off, move].filter(Boolean).join(', or ')}.`);
 }
 /** Gives the place back when a payment is confirmed or rejected. */
 export const dropHold = (s: Store, ref: string) => s.listings.forEach(l => { if (l.holds?.some(h => h.ref === ref)) { l.holds = l.holds.filter(h => h.ref !== ref); if (!l.holds.length) l.holds = undefined; } });
@@ -599,6 +600,21 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       s.listings.forEach(l => { if (l.agentId === target.id) l.hidden = true; });
       target.suspension = { reason: a.reason, note: a.note, by: u.name, at: nowIso() };
       return { message: `${target.name} is suspended. Reason: ${a.reason}.`, send: { channel: 'email', to: target.email, ...statusEmail('suspended', a.reason) } };
+    }
+    case 'enterprisePlan': {
+      need(user, 'admin');
+      const u = s.users.find(x => x.id === a.id && x.role === 'agent') ?? fail('Agent or owner not found.');
+      if (u.status !== 'Active') fail('This account is not active.');
+      const used = activeOf(s, u.id);
+      if (used > a.limit) fail(`${u.name} has ${used} active listings. Enter a limit of at least ${used}.`);
+      const paidUntil = addMonths(tierNow(s.settings, u)?.id === 'enterprise' ? u.subscription!.paidUntil : nowIso(), a.months);
+      const reference = newReference(), label = `Enterprise plan, ${a.months} month${a.months === 1 ? '' : 's'}`;
+      s.payments.unshift({ id: uid(), reference, userId: u.id, listingId: null, kind: 'subscription', label, amount: Math.round(a.amount), method: 'transfer', status: 'Successful', date: nowIso() });
+      u.subscription = { paidUntil, tier: 'enterprise', price: Math.round(a.amount / a.months), limit: a.limit };
+      resumePaused(s.listings.filter(l => l.agentId === u.id), a.limit);
+      const day = new Date(paidUntil).toLocaleDateString('en-GB'), told = `Your Enterprise plan is paid until ${day}. It has room for ${a.limit} active listings.`;
+      notify(s, u.id, told);
+      return { message: `${u.name} is on Enterprise until ${day}, with ${a.limit} active listings.`, reference, send: { channel: 'email', to: u.email, ...paymentEmail('confirmed', { label, amount: money(a.amount), reference, note: told }) } };
     }
     case 'payPlan': {
       const u = need(user, 'agent');

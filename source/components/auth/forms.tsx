@@ -238,6 +238,7 @@ export function SignUpForm({ plans }: { plans: PlanChoice }) {
                 </label>
               ))}
             </div>
+            <p className="mt-2 rounded-card border border-dashed border-line-input p-3 text-sm"><strong className="font-semibold">Enterprise:</strong> for more than {plans.tiers[2].limit} active listings, <Link href="/contact" className={link}>contact us</Link>. Start free, and we set up your plan.</p>
             <p className="mt-2 text-sm text-text-muted">{tier ? 'You pay after you create your account. The plan starts when we confirm the payment. Until then, you are on the Free plan.' : 'Start free. You can choose a plan later, when you want to add more listings.'}</p>
           </fieldset>
         )}

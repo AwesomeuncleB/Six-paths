@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { BadgeCheck, CircleDashed, Search } from 'lucide-react';
 import { Modal, Panel, SmallButton, Table, fieldClass } from './ui';
 import { Pager, useList } from './paged';
+import { EnterpriseDialog } from './enterprise';
 import { SuspendDialog } from './suspend';
 import { CheckPill } from './verify';
 import { Avatar } from '@/components/site/avatar';
@@ -27,12 +28,13 @@ const effectsOf = (p: Person) => [
   p.open.wallet > 0 && `Their wallet holds ${money(p.open.wallet)}. They cannot use it while suspended.`,
 ].filter(Boolean) as string[];
 
-export function PeoplePanel() {
+export function PeoplePanel({ boss }: { boss: boolean }) {
   const { run, busy } = useAction();
   const [f, setF] = useState<Omit<PeopleQuery, 'page'>>({ q: '', role: 'all', status: 'all', verified: 'all' });
   const { data, error, setPage } = useList('people', f);
   const [openId, setOpenId] = useState<string | null>(null);
   const [suspending, setSuspending] = useState<Person | null>(null);
+  const [enterprise, setEnterprise] = useState<Person | null>(null);
   const person = data?.rows.find(p => p.id === openId);
 
   const pick = (k: 'role' | 'status' | 'verified', name: string, options: [string, string][]) => (
@@ -55,7 +57,7 @@ export function PeoplePanel() {
         ])} />}
       {data && <Pager data={data} setPage={setPage} />}
 
-      {person && !suspending && (
+      {person && !suspending && !enterprise && (
         <Modal open onClose={() => setOpenId(null)} title={person.name} description={`${roleName(person)}, joined ${shortDate(person.createdAt)}`}>
           <div className="flex flex-wrap items-center gap-3"><Avatar name={person.name} photo={person.photo} size={56} /><Verified p={person} /><StatusPill status={person.status} /></div>
           {person.suspension && <div className="rounded-xl border border-error-line bg-error-soft p-4 text-sm text-error"><p className="font-semibold">Suspended: {person.suspension.reason}</p><p className="mt-1">{person.suspension.note}</p><p className="mt-1 text-xs">By {person.suspension.by}, {shortDate(person.suspension.at)}</p></div>}
@@ -68,11 +70,13 @@ export function PeoplePanel() {
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
             {person.status !== 'Active' && <SmallButton disabled={busy} onClick={async () => { if (await run({ type: 'userStatus', id: person.id, status: 'Active' }, { confirm: { title: person.status === 'Pending' ? `Approve ${person.name}?` : `Reactivate ${person.name}?`, text: `${person.done === person.checks.length ? 'This person is fully verified.' : `Only ${person.done} of ${person.checks.length} checks are done.`} They can use their account at once${person.open.listings ? ', and their listings show on the site again' : ''}.`, button: person.status === 'Pending' ? 'Approve account' : 'Reactivate account' } })) setOpenId(null); }}>{person.status === 'Pending' ? 'Approve account' : 'Reactivate account'}</SmallButton>}
+            {boss && person.role === 'agent' && person.status === 'Active' && <SmallButton variant="outline" onClick={() => setEnterprise(person)}>{person.tier === 'Enterprise' ? 'Renew Enterprise plan' : 'Give Enterprise plan'}</SmallButton>}
             {person.status !== 'Suspended' && <SmallButton variant="outline" onClick={() => setSuspending(person)}>Suspend account</SmallButton>}
             {person.status === 'Pending' && person.done < person.checks.length && <p className="basis-full text-xs text-muted-foreground">Not fully verified yet. Check their documents before you approve.</p>}
           </div>
         </Modal>
       )}
+      {enterprise && <EnterpriseDialog person={{ id: enterprise.id, name: enterprise.name, current: enterprise.tier === 'Enterprise' }} onClose={() => setEnterprise(null)} />}
       {suspending && <SuspendDialog person={suspending} effects={effectsOf(suspending)} onClose={() => setSuspending(null)} onDone={() => setOpenId(null)} />}
     </Panel>
   );

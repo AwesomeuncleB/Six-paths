@@ -71,7 +71,7 @@ export type User = {
   lister?: 'agent' | 'owner';
   verification?: Verification;
   /** Agents and owners only: set once they have paid for a month. See lib/plans.ts. */
-  subscription?: { paidUntil: string; tier?: TierId; price?: number; reminded?: boolean; lapseNoted?: boolean };
+  subscription?: { paidUntil: string; tier?: TierId | 'enterprise'; price?: number; /** Enterprise only. */ limit?: number; reminded?: boolean; lapseNoted?: boolean };
   /** Repairers only. */
   trade?: string;
   rating?: number;
