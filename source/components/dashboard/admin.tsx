@@ -115,7 +115,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
       {tab === 'payouts' && <>
         <ReceiptsPanel bank={view.settings.bank} />
         <OwnerPayouts holding={view.holding} />
-        <PagedPanel kind="commissionsDue" title="Agent commission due" description={`Free plan: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`} head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', 'Pay into', '']} empty="No commission due."
+        <PagedPanel kind="commissionsDue" title="Agent commission due" description={`On commission: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`} head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', 'Pay into', '']} empty="No commission due."
           row={(c, p) => [shortDate(c.date), p.people[c.agentId ?? ''] ?? '', p.places[c.listingId]?.title ?? '', c.deal, <span key="a" className="tabular font-semibold">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>,
             <AccountCell key="t" to={p.accounts[c.id]} />, <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payCommission', id: c.id }, { confirm: paidOut(money(c.agentAmount), p.people[c.agentId ?? ''] ?? 'the agent') })}>Pay out</SmallButton>]} />
         <PagedPanel kind="repairPayouts" title="Repairer payouts due" head={['Job', 'Repairer', 'Property', 'Job fee', 'Payout', 'Pay into', '']} empty="No repairer payouts due."
@@ -150,7 +150,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
             </fieldset>
             <div className="rounded-xl bg-muted p-4 text-sm sm:col-span-3">
               <p><strong>Monthly plans:</strong> listers pay a fixed price and keep the full {settings.commissionTotal}%. A new price applies to the next payment.</p>
-              <p><strong>Free plan:</strong> no monthly price, and one active listing. Agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
+              <p><strong>No monthly plan:</strong> agents list without a limit, and owners have one active listing. An agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
               <p><strong>Deals Six Paths handles directly:</strong> Six Paths gets {settings.commissionTotal}%.</p>
               <p><strong>Repairs:</strong> Six Paths keeps {settings.repairFee}% of each job fee (structure still to be decided).</p>
             </div>

@@ -230,7 +230,7 @@ export function SignUpForm({ plans }: { plans: PlanChoice }) {
           <fieldset>
             <legend className={label}>Your plan</legend>
             <div className="mt-2 grid gap-2">
-              {[{ id: 'free' as const, title: 'Free', price: money(0), text: `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.share}% of each deal.` },
+              {[{ id: 'free' as const, title: f.role === 'agent' ? 'Commission' : 'Free', price: money(0), text: f.role === 'agent' ? `No limit on listings. You earn ${plans.total - plans.share}% of each deal, and Six Paths keeps ${plans.share}%.` : `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.share}% of each deal.` },
                 ...plans.tiers.map(t => ({ id: t.id, title: t.name, price: `${money(t.price)} / month`, text: `Up to ${t.limit} active listings. ${f.role === 'owner' ? 'Six Paths takes no commission.' : `You keep the full ${plans.total}% commission.`}` }))].map(o => (
                 <label key={o.id} className="flex cursor-pointer items-start gap-3 rounded-card border border-line-input bg-surface p-3 text-sm transition-colors hover:border-text has-checked:border-text has-checked:bg-cream-2 has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark">
                   <input type="radio" name="plan" className="mt-0.5 size-5 shrink-0 accent-ink outline-none" checked={plan === o.id} onChange={() => { setPlan(o.id); setError(''); }} />
@@ -239,7 +239,7 @@ export function SignUpForm({ plans }: { plans: PlanChoice }) {
               ))}
             </div>
             <p className="mt-2 rounded-card border border-dashed border-line-input p-3 text-sm"><strong className="font-semibold">Enterprise:</strong> for more than {plans.tiers[2].limit} active listings, <Link href="/contact" className={link}>contact us</Link>. Start free, and we set up your plan.</p>
-            <p className="mt-2 text-sm text-text-muted">{tier ? 'You pay after you create your account. The plan starts when we confirm the payment. Until then, you are on the Free plan.' : 'Start free. You can choose a plan later, when you want to add more listings.'}</p>
+            <p className="mt-2 text-sm text-text-muted">{tier ? 'You pay after you create your account. The plan starts when we confirm the payment. Until then, you are on ' + (f.role === 'agent' ? 'commission.' : 'the Free plan.') : f.role === 'agent' ? 'You pay nothing to list. We take our share when a deal closes.' : 'Start free. You can choose a plan later, when you want to add more listings.'}</p>
           </fieldset>
         )}
         <PasswordField name="Password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={`At least ${MIN_PASSWORD} characters.`} value={f.password} onChange={set('password')} />

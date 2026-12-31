@@ -93,9 +93,11 @@ export const receiptEmail = (who: string, { label, amount, reference }: Paid) =>
   button: { label: 'Check the payment', path: `/signin?next=${encodeURIComponent('/dashboard?tab=payouts')}`, base: adminUrl() },
 });
 
-export const planEndsEmail = (plan: string, until: string) => build({
+export const planEndsEmail = (plan: string, until: string, owner: boolean) => build({
   subject: `Your ${plan} plan ends soon`, preview: 'Renew it to keep your places.', title: `Your ${plan} plan ends on ${new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
-  body: ['Renew it for another month to keep your full commission. If you do not renew, you move to the Free plan. It has room for one active listing, and we turn off the others until you pay for a plan.', 'Current tenants and bookings stay as they are.'],
+  body: owner
+    ? ['Renew it for another month to keep all your listings on the site. If you do not renew, you move to the Free plan. It has room for one active listing, and we turn off the others until you pay for a plan.', 'Current tenants and bookings stay as they are.']
+    : ['Renew it for another month to keep the full commission. If you do not renew, you go back to commission, and Six Paths keeps its share of each deal. All your listings stay on the site.'],
   button: { label: 'Renew my plan', path: `/signin?next=${encodeURIComponent('/dashboard?tab=plan')}` },
 });
 

@@ -2,14 +2,15 @@ import type { Listing, Settings, User } from './types';
 
 /**
  * Listers (agents and property owners) pay Six Paths in one of two ways:
- * - Free (`percentage`): no fixed cost, and room for one active listing. Six Paths keeps its share of the commission on
- *   each deal. Everybody starts here.
+ * - `percentage`: no fixed cost. Six Paths keeps its share of each deal. Everybody starts here. For agents this is
+ *   Commission, with no limit on listings, because each deal pays for itself. For property owners and hotels this is Free,
+ *   with room for one active listing.
  * - Monthly: Starter, Growth or Business. The lister pays for a month first, and then has room for a number of active
  *   listings. Six Paths takes no share of deals while the month is paid.
  * - Enterprise: for more listings than Business. The lister contacts Six Paths, and the super admin records the agreed
  *   price and number of listings.
- * When a paid month ends without renewal, the free plan applies again. One listing stays live, and the others are turned
- * off until the lister pays for a plan (`paused`).
+ * When a paid month ends without renewal, that applies again. An agent keeps every listing. For an owner, one listing
+ * stays live, and the others are turned off until the owner pays for a plan (`paused`).
  */
 export type PlanId = 'percentage' | 'monthly';
 export const tierIds = ['tier-1', 'tier-2', 'tier-3'] as const;
@@ -26,7 +27,7 @@ const defaults: Tier[] = [
 /** The tiers, with the prices and limits that the super admin set. */
 export const tiersOf = (s: Pick<Settings, 'tiers'>): Tier[] => defaults.map(t => ({ ...t, ...s.tiers?.find(x => x.id === t.id) }));
 
-/** Active listings without a monthly plan. */
+/** Active listings of an owner without a monthly plan. */
 export const FREE_LISTINGS = 1;
 
 type Counted = Pick<Listing, 'category' | 'rooms' | 'status' | 'off'>;
@@ -37,6 +38,9 @@ export const isActive = (l: Counted) => l.status !== 'Sold' && !l.off;
 export const activeUnits = (listings: Counted[]) => listings.reduce((t, l) => t + (isActive(l) ? unitsOf(l) : 0), 0);
 
 type Who = Pick<User, 'subscription'>;
+type Lister = Pick<User, 'subscription' | 'lister'>;
+/** Agents bring properties of other people and earn commission. Owners list their own. */
+export const isOwner = (u: Pick<User, 'lister'>) => u.lister === 'owner';
 
 /** A month can be renewed this many days before it ends. */
 export const RENEW_DAYS = 7;
@@ -59,7 +63,7 @@ export function tierNow(s: Pick<Settings, 'tiers'>, u: Who): PaidPlan | null {
 }
 
 /** The plan that a lister has now, with its room. */
-export const planOf = (s: Pick<Settings, 'tiers'>, u: Who): { name: string; limit: number } => tierNow(s, u) ?? { name: 'Free', limit: FREE_LISTINGS };
+export const planOf = (s: Pick<Settings, 'tiers'>, u: Lister): { name: string; limit: number } => tierNow(s, u) ?? (isOwner(u) ? { name: 'Free', limit: FREE_LISTINGS } : { name: 'Commission', limit: Infinity });
 
 /** Turns off the listings that do not fit in the free plan. The oldest one that is on the market stays. Returns how many. */
 export function pauseExtra(listings: Listing[]) {

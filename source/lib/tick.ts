@@ -2,7 +2,7 @@ import { find, prune, read } from './db';
 import { planEndsEmail } from './emails';
 import { settle } from './lifecycle';
 import { messenger } from './messenger';
-import { tierNow } from './plans';
+import { isOwner, tierNow } from './plans';
 import { change } from './store';
 
 const DAY = 86400000;
@@ -20,7 +20,7 @@ export async function tick() {
       const places = leases.map(l => l.listingId);
       const { ending } = await change(w => w.load(find('leases', { listing_id: places, status: 'Active' }), find('listings', { id: places }), find('users', { id: users.map(u => u.id) }), find('users', { role: 'admin' }),
         find('listings', { agent_id: users.map(u => u.id), status: { not: 'Sold' } }), find('intents', { user_id: users.map(u => u.id), status: 'Review' })), s => settle(s, now));
-      for (const u of ending) await messenger.send({ channel: 'email', to: u.email, ...planEndsEmail(tierNow({}, u)?.name ?? 'monthly', u.subscription!.paidUntil) });
+      for (const u of ending) await messenger.send({ channel: 'email', to: u.email, ...planEndsEmail(tierNow({}, u)?.name ?? 'monthly', u.subscription!.paidUntil, isOwner(u)) });
     }
     const before = (days: number) => new Date(at - days * DAY).toISOString();
     await Promise.all([prune('limits', { last: { lt: at - 3600_000 } }), prune('intents', { status: 'Pending', created: { lt: before(30) } }), prune('notices', { created: { lt: before(180) } })]);

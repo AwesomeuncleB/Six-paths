@@ -1,5 +1,5 @@
 import { adminsFor } from './access';
-import { nextStep, pauseExtra } from './plans';
+import { isOwner, nextStep, pauseExtra } from './plans';
 import type { Store, User } from './types';
 
 /** Keeps the last 4 characters of an ID number. */
@@ -29,11 +29,11 @@ export function settle(s: Store, now = new Date().toISOString()) {
       // We are still checking their receipt for the next month.
       if (s.intents.some(i => i.userId === u.id && i.status === 'Review' && i.action.type === 'payPlan')) continue;
       p.lapseNoted = true;
-      const off = pauseExtra(s.listings.filter(l => l.agentId === u.id));
-      say(u.id, `Your paid month has ended, and you are on the Free plan.${off ? ` We turned off ${off} listing${off === 1 ? '' : 's'}. Pay for a plan to turn ${off === 1 ? 'it' : 'them'} on again.` : ''} Current tenants and bookings stay as they are.`);
+      const off = isOwner(u) ? pauseExtra(s.listings.filter(l => l.agentId === u.id)) : 0;
+      say(u.id, isOwner(u) ? `Your paid month has ended, and you are on the Free plan.${off ? ` We turned off ${off} listing${off === 1 ? '' : 's'}. Pay for a plan to turn ${off === 1 ? 'it' : 'them'} on again.` : ''} Current tenants and bookings stay as they are.` : 'Your paid month has ended, and you are on commission again. All your listings stay on the site.');
     } else if (!p.reminded && nextStep(p)! <= now) {
       p.reminded = true;
-      say(u.id, `Your monthly plan ends on ${new Date(p.paidUntil).toLocaleDateString('en-GB')}. Renew it under Plan and billing to keep all your listings on the site.`);
+      say(u.id, `Your monthly plan ends on ${new Date(p.paidUntil).toLocaleDateString('en-GB')}. Renew it under Plan and billing${isOwner(u) ? ' to keep all your listings on the site' : ' to keep the full commission'}.`);
       ending.push(u);
     }
   }

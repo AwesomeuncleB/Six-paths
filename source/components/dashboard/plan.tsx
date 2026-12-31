@@ -6,7 +6,7 @@ import { PayDialog } from '@/components/site/pay-dialog';
 import { daysBetween, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
 import { company, dialable } from '@/lib/company';
-import { FREE_LISTINGS, listerShare, offerFor, planOf, tierNow, tiersOf, type Tier } from '@/lib/plans';
+import { FREE_LISTINGS, isOwner, listerShare, offerFor, planOf, tierNow, tiersOf, type Tier } from '@/lib/plans';
 import type { AgentView } from '@/lib/views';
 
 type Bill = { tier: Tier; due: number; credit: number };
@@ -16,8 +16,8 @@ const verb = { start: 'Choose', renew: 'Renew', upgrade: 'Move to' };
 export function Room({ used, limit }: { used: number; limit: number }) {
   return (
     <div>
-      <p className="text-sm"><strong className="tabular">{used} of {limit}</strong > active listings used</p>
-      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${used >= limit ? 'bg-danger' : 'bg-gold'}`} style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} /></div>
+      <p className="text-sm"><strong className="tabular">{limit === Infinity ? used : `${used} of ${limit}`}</strong > active listing{limit === Infinity ? `${used === 1 ? '' : 's'}. There is no limit.` : 's used'}</p>
+      {limit !== Infinity && <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${used >= limit ? 'bg-danger' : 'bg-gold'}`} style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} /></div>}
     </div>
   );
 }
@@ -51,7 +51,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
   const [bill, setBill] = useState<Bill | null>(null);
   const [open, setOpen] = useState(false);
   const { settings, user, used } = view;
-  const business = tiersOf(settings)[2];
+  const business = tiersOf(settings)[2], owner = isOwner(user);
   const current = tierNow(settings, user);
   const share = listerShare(settings, 'percentage');
   const card = (on: boolean) => `flex flex-col rounded-xl border p-5 ${on ? 'border-gold ring-1 ring-gold' : 'border-border'}`;
@@ -60,15 +60,15 @@ export function PlanPanel({ view }: { view: AgentView }) {
   return (
     <>
       <Panel title="How you pay Six Paths" description="Pay a share of each deal, or a fixed price each month.">
-        {!current && <div className="mb-5 rounded-xl bg-muted p-4"><Room used={used} limit={FREE_LISTINGS} /></div>}
+        {!current && <div className="mb-5 rounded-xl bg-muted p-4"><Room used={used} limit={planOf(settings, user).limit} /></div>}
         {current && <div className="mb-5 grid gap-4 rounded-xl bg-muted p-4 sm:grid-cols-2"><p className="text-sm">Your {current.name} plan is paid until <strong>{shortDate(user.subscription!.paidUntil)}</strong>. {Math.max(0, daysBetween(new Date().toISOString(), user.subscription!.paidUntil))} days left.</p><Room used={used} limit={current.limit} /></div>}
         <div className={card(!current)}>
-          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Free</h3>{!current && now}</div>
+          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{owner ? 'Free' : 'Commission'}</h3>{!current && now}</div>
           <p className="tabular mt-2 text-2xl font-semibold">{money(0)} <span className="text-sm font-normal text-muted-foreground">/ month</span></p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>{FREE_LISTINGS} active listing.</li><li>Six Paths keeps {settings.commissionTotal - share}% of each deal, and you keep {user.lister === 'owner' ? 100 - (settings.commissionTotal - share) : share}%.</li><li>You pay only when a deal closes.</li></ul>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>{owner ? `${FREE_LISTINGS} active listing.` : 'No limit on listings.'}</li><li>Six Paths keeps {settings.commissionTotal - share}% of each deal, and you keep {owner ? 100 - (settings.commissionTotal - share) : share}%.</li><li>You pay only when a deal closes.</li></ul>
         </div>
         <h3 className="mt-6 font-semibold">Monthly plans</h3>
-        <p className="text-sm text-muted-foreground">You pay for the month first. {user.lister === 'owner' ? 'Six Paths then takes no commission on your deals.' : `You keep the full ${settings.commissionTotal}% commission on every deal.`}</p>
+        <p className="text-sm text-muted-foreground">You pay for the month first. {owner ? 'Six Paths then takes no commission on your deals.' : `You keep the full ${settings.commissionTotal}% commission on every deal.`}</p>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {tiersOf(settings).map(t => {
             const offer = offerFor(settings, user, t, used);
@@ -93,7 +93,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
             <div className="mt-4"><EnterpriseContact /></div>
           </div>
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">There is no automatic charge. If you do not renew, you move to the Free plan when your paid month ends. One listing stays on the site, and we turn off the others until you pay for a plan. </p>
+        <p className="mt-4 text-sm text-muted-foreground">There is no automatic charge. {owner ? 'If you do not renew, you move to the Free plan when your paid month ends. One listing stays on the site, and we turn off the others until you pay for a plan.' : 'If you do not renew, you go back to commission when your paid month ends. All your listings stay on the site.'} </p>
         <p className="mt-2 text-sm text-muted-foreground">How we count: each active property is one listing, and each hotel room is one listing. Sold properties and listings that you turned off do not count.</p>
       </Panel>
       <Panel title="Subscription payments">

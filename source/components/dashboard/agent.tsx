@@ -80,7 +80,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
                 <BadgePercent className="size-8 text-gold-light" />
                 <p><span className="text-2xl font-bold text-gold-light">{agentShare}%</span> of every deal on your listings goes to you. Six Paths keeps {sixPaths}%{owner ? '' : ` (total ${commissionTotal}%)`}.</p>
               </div>
-              <p>You are on the <strong>{planName}</strong> plan{tier && <>, paid until <strong>{shortDate(view.user.subscription!.paidUntil)}</strong></>}. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
+              <p>{limit === Infinity ? <>You are on <strong>commission</strong></> : <>You are on the <strong>{planName}</strong> plan</>}{tier && <>, paid until <strong>{shortDate(view.user.subscription!.paidUntil)}</strong></>}. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
               <Room used={view.used} limit={limit} />
               <CommissionBar earned={earned} due={due} pending={pending} />
               <p className="text-muted-foreground">{owner ? 'When a client pays, we keep our share and pay you the rest. Caution deposits stay with us until the client leaves.' : <>Commission is <strong>due</strong> when a lease or booking is paid, or when a buyer completes their payment plan. Six Paths pays due commission to your bank.</>}</p>
@@ -96,7 +96,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       </>}
 
       {tab === 'listings' && (
-        <Panel title="Properties listed under you" description={`${view.used} of ${limit} active listing${limit === 1 ? '' : 's'} used in your ${planName} plan.`} action={<SmallButton onClick={addListing}><Plus className="size-3.5" />New listing</SmallButton>}>
+        <Panel title="Properties listed under you" description={limit === Infinity ? 'List as many properties as you want. New listings go live after Six Paths approves them.' : `${view.used} of ${limit} active listing${limit === 1 ? '' : 's'} used in your ${planName} plan.`} action={<SmallButton onClick={addListing}><Plus className="size-3.5" />New listing</SmallButton>}>
           <Table head={['Property', 'Type', 'Price', 'Status', 'Earned']} rows={listingRows(view.listings)} empty="You have not listed anything yet." />
         </Panel>
       )}
@@ -140,7 +140,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
         {opened && opened.status !== 'Sold' && <PricePanel key={`${opened.id}-${opened.price}`} listing={opened} />}
         {opened && opened.status !== 'Sold' && <div className="mt-5 border-t border-border pt-4">
           <SmallButton variant={opened.off ? 'gold' : 'outline'} disabled={busy} onClick={() => run({ type: 'listingActive', id: opened.id, active: !!opened.off }, opened.off ? {} : { confirm: { title: 'Deactivate this listing?', text: `Clients can no longer see ${opened.title}. Current tenants and bookings stay as they are. You can activate it again later.`, button: 'Deactivate listing', danger: true } })}><Power className="size-3.5" />{opened.off ? 'Activate listing' : 'Deactivate listing'}</SmallButton>
-          <p className="mt-2 text-xs text-muted-foreground">{opened.off ? 'This listing is off. Nobody can see it on the site.' : 'This hides the listing from the site. Current tenants and bookings stay as they are.'}{` It takes ${unitsOf(opened)} place${unitsOf(opened) === 1 ? '' : 's'} in your plan when it is active.`}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{opened.off ? 'This listing is off. Nobody can see it on the site.' : 'This hides the listing from the site. Current tenants and bookings stay as they are.'}{limit !== Infinity && ` It takes ${unitsOf(opened)} place${unitsOf(opened) === 1 ? '' : 's'} in your plan when it is active.`}</p>
         </div>}
       </ListingSheet>
       {tab === 'plan' && <><WaitingPayments list={view.waiting} /><PlanPanel view={view} /></>}
