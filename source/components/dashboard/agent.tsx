@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { BadgePercent, Building2, CheckCircle2, Clock, Coins, CreditCard, LayoutGrid, MessageSquare, Plus, ShieldCheck, Power } from 'lucide-react';
 import { VerificationPanel, VerifyBanner } from './verify';
 import { PlanPanel, Room, UpgradeDialog } from './plan';
+import { AccountPanel } from './account';
+import { OwedList } from './owed';
 import { PricePanel } from './price';
 import { listerShare, planNow, planOf, tierNow, unitsOf } from '@/lib/plans';
 import { verificationProgress } from '@/lib/verification';
@@ -26,12 +28,14 @@ export function AgentDashboard({ view }: { view: AgentView }) {
   const plan = planNow(view.user);
   const tier = tierNow(view.settings, view.user);
   const { name: planName, limit } = planOf(view.settings, view.user);
-  const agentShare = listerShare(view.settings, plan);
+  const { owner } = view;
+  const sixPaths = view.settings.commissionTotal - listerShare(view.settings, plan);
+  const agentShare = owner ? 100 - sixPaths : listerShare(view.settings, plan);
 
   const items: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
     { id: 'listings', label: 'My listings', icon: Building2 },
-    { id: 'commission', label: 'Commission', icon: Coins },
+    { id: 'commission', label: owner ? 'Payouts' : 'Commission', icon: Coins },
     { id: 'plan', label: 'Plan and billing', icon: CreditCard },
     { id: 'leads', label: 'Enquiries', icon: MessageSquare, badge: newLeads },
     { id: 'verify', label: 'Verification', icon: ShieldCheck, badge: verificationProgress(view.user).total - verificationProgress(view.user).done },
@@ -62,10 +66,11 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       {tab === 'overview' && <>
         <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
         <WaitingPayments list={view.waiting} />
+        {view.needsAccount && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Add your bank details.</strong> {owner ? 'We cannot pay you without a bank account. Select your name in the menu to add it.' : 'Add your own account under your name in the menu. Then open each listing and add the property owner\'s account.'}</div>}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Stat tone="dark" icon={CheckCircle2} label="Commission earned" value={money(earned)} hint="Paid to your bank" />
-          <Stat icon={Coins} label="Commission due" value={money(due)} hint="Deal closed, payout pending" />
-          <Stat icon={Clock} label="Pending" value={money(pending)} hint="Due once buyers finish paying" />
+          <Stat tone="dark" icon={CheckCircle2} label={owner ? 'Paid to you' : 'Commission earned'} value={money(earned)} hint="Paid to your bank" />
+          <Stat icon={Coins} label={owner ? 'We owe you' : 'Commission due'} value={money(due)} hint={owner ? 'We pay this next' : 'Deal closed, payout pending'} />
+          <Stat icon={Clock} label="Pending" value={money(pending)} hint={owner ? 'Ready after your guests check in' : 'Due once buyers finish paying'} />
           <Stat icon={Building2} label="Properties listed" value={view.listings.length} hint={`${live.filter(l => l.status === 'Available').length} available · ${view.listings.length - live.length} awaiting approval`} />
         </div>
         <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
@@ -73,12 +78,12 @@ export function AgentDashboard({ view }: { view: AgentView }) {
             <div className="space-y-4 text-sm">
               <div className="flex items-center gap-4 rounded-xl bg-ink p-4 text-white">
                 <BadgePercent className="size-8 text-gold-light" />
-                <p><span className="text-2xl font-bold text-gold-light">{agentShare}%</span> of every deal on your listings goes to you. Six Paths keeps {commissionTotal - agentShare}% (total {commissionTotal}%).</p>
+                <p><span className="text-2xl font-bold text-gold-light">{agentShare}%</span> of every deal on your listings goes to you. Six Paths keeps {sixPaths}%{owner ? '' : ` (total ${commissionTotal}%)`}.</p>
               </div>
               <p>You are on the <strong>{planName}</strong> plan{tier && <>, paid until <strong>{shortDate(view.user.subscription!.paidUntil)}</strong></>}. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
               <Room used={view.used} limit={limit} />
               <CommissionBar earned={earned} due={due} pending={pending} />
-              <p className="text-muted-foreground">Commission is <strong>due</strong> when a lease or booking is paid, or when a buyer completes their payment plan. Six Paths pays due commission to your bank.</p>
+              <p className="text-muted-foreground">{owner ? 'When a client pays, we keep our share and pay you the rest. Caution deposits stay with us until the client leaves.' : <>Commission is <strong>due</strong> when a lease or booking is paid, or when a buyer completes their payment plan. Six Paths pays due commission to your bank.</>}</p>
             </div>
           </Panel>
           <Panel title="Your listings" action={<button onClick={() => setTab('listings')} className="text-sm font-medium text-gold-dark hover:underline">See all</button>}>
@@ -102,13 +107,15 @@ export function AgentDashboard({ view }: { view: AgentView }) {
           <Stat icon={Coins} label="Due to you" value={money(due)} />
           <Stat icon={Clock} label="Pending" value={money(pending)} />
         </div>
-        <Panel title="Commission ledger" description={`On your current plan, you receive ${agentShare}% of deal value. Six Paths keeps ${commissionTotal - agentShare}%.`}>
+        <OwedList list={view.owed} owner={owner} />
+        {!owner && <><Panel title="Commission ledger" description={`On your current plan, you receive ${agentShare}% of deal value. Six Paths keeps ${sixPaths}%.`}>
           <Table head={['Date', 'Property', 'Deal', 'Deal value', 'Your share', 'Status']} rows={commissionRows} empty="No commission yet." />
         </Panel>
         <Panel title="Payouts received">
           <Table head={['Date', 'Description', 'Reference', 'Amount']} empty="No payouts yet."
             rows={view.payments.filter(p => p.kind === 'commission-payout').map(p => [shortDate(p.date), p.label, <span key="r" className="font-mono text-xs">{p.reference}</span>, <span key="a" className="tabular font-medium">{money(p.amount)}</span>])} />
         </Panel>
+        </>}
       </>}
 
       {tab === 'leads' && (
@@ -126,9 +133,10 @@ export function AgentDashboard({ view }: { view: AgentView }) {
         ['Enquiries', `${view.leads.filter(x => x.listingId === opened.id && x.status === 'New').length} new, ${view.leads.filter(x => x.listingId === opened.id).length} in total`],
         [opened.category === 'house-sale' || opened.category === 'land' ? 'Buyer' : 'Tenant', occupant?.name ?? 'None yet'],
         ['Occupied until', occupant?.until ? shortDate(occupant.until) : 'Not set'],
-        ['Your commission', money(view.earned[opened.id] ?? 0)],
+        [owner ? 'Your payouts' : 'Your commission', money(view.earned[opened.id] ?? 0)],
         ['Listed', shortDate(opened.createdAt)],
       ] : []}>
+        {opened && !owner && <div className="mt-5"><AccountPanel key={opened.id} payee={opened.payee} listing={opened} title="Property owner's bank account" text="We pay the owner here. Use the owner's own account, not yours." /></div>}
         {opened && opened.status !== 'Sold' && <PricePanel key={`${opened.id}-${opened.price}`} listing={opened} />}
         {opened && opened.status !== 'Sold' && <div className="mt-5 border-t border-border pt-4">
           <SmallButton variant={opened.off ? 'gold' : 'outline'} disabled={busy} onClick={() => run({ type: 'listingActive', id: opened.id, active: !!opened.off }, opened.off ? {} : { confirm: { title: 'Deactivate this listing?', text: `Clients can no longer see ${opened.title}. Current tenants and bookings stay as they are. You can activate it again later.`, button: 'Deactivate listing', danger: true } })}><Power className="size-3.5" />{opened.off ? 'Activate listing' : 'Deactivate listing'}</SmallButton>

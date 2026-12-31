@@ -105,6 +105,12 @@ A hosted site uses these until Monnify is live (`lib/manual.ts`):
 
 Only the payer and those admins can open a receipt. The first time a hosted site starts with this version, it removes the test payments from before and what came from them. A copy stays in the table `test_backup`.
 
+## Owners' money
+
+Clients pay Six Paths, and Six Paths pays the owner (`lib/owed.ts`). Each payment leaves a row in `owed` with the owner's part. The commission for the whole deal comes out of the first payment. Caution deposits are kept apart, and go back to the client or, for damage, to the owner. Money for a stay is ready one day after check-in.
+
+The site records payouts. It does not send money. An owner adds their own bank account under their name, and an agent adds the property owner's account on each listing. Account numbers are locked with `AUTH_SECRET`, and only admins who handle payments see them in full.
+
 ## Prices
 
 Agents and owners change their own prices at any time, without an approval (`lib/prices.ts`). The listing shows the last price for 90 days. A client who started to pay keeps the price they saw for 3 days, or for good when they send a receipt in that time. Leases, bookings and purchases never change. Buttons that matter ask first (`confirm` in `lib/client.ts`).

@@ -24,7 +24,7 @@ const actionArea: Partial<Record<Action['type'], Area | 'any'>> = {
   readNotices: 'any', profilePhoto: 'any', lead: 'any',
   createListing: 'listings', listingStatus: 'listings', listingPhotos: 'listings', listingActive: 'listings', listingPrice: 'listings', leadStatus: 'listings',
   reportRepair: 'repairs', assignRepair: 'repairs', confirmRepair: 'repairs',
-  payRepair: 'payouts', confirmReceipt: 'payouts', rejectReceipt: 'payouts', payCommission: 'payouts', userStatus: 'people', suspendUser: 'people', reviewCheck: 'verification',
+  payRepair: 'payouts', confirmReceipt: 'payouts', rejectReceipt: 'payouts', payOwner: 'payouts', returnDeposit: 'payouts', ownerAccount: 'listings', payCommission: 'payouts', userStatus: 'people', suspendUser: 'people', reviewCheck: 'verification',
 };
 export function adminMay(u: Admin, type: Action['type']) {
   const area = actionArea[type];

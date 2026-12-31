@@ -5,7 +5,7 @@ import type { Store } from './types';
 export class AppError extends Error {}
 
 const empty = (): Store => ({
-  users: [], listings: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], leads: [], notices: [], intents: [], activity: [], limits: [],
+  users: [], listings: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], owed: [], leads: [], notices: [], intents: [], activity: [], limits: [],
   settings: { commissionTotal: 10, agentShare: 8, repairFee: 0 },
 });
 

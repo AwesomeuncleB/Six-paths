@@ -28,7 +28,7 @@ function listing(p: Partial<Listing> & Pick<Listing, 'id' | 'category' | 'title'
 
 /** Sample data for a new database. A hosted site starts empty. See lib/demo.ts. */
 export async function makeSeed(): Promise<Store> {
-  if (!demoData()) return { listings: [], users: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], leads: [], notices: [], intents: [], activity: [], limits: [], settings: { commissionTotal: 10, agentShare: 8, repairFee: 0 } };
+  if (!demoData()) return { listings: [], users: [], payments: [], leases: [], bookings: [], purchases: [], bills: [], repairs: [], commissions: [], owed: [], leads: [], notices: [], intents: [], activity: [], limits: [], settings: { commissionTotal: 10, agentShare: 8, repairFee: 0 } };
   const { hash, salt } = await hashPassword(DEMO_PASSWORD, 'sixpaths-demo-salt');
   const sample: Record<string, string> = { email: '', phone: '', id: 'NIN 1234 5678 901', address: '12 Constitution Road, Kaduna', company: 'Six Paths partner agency, RC 1234567', authority: 'Signed owner letters on file', ownership: 'C of O on file' };
   // Demo accounts arrive fully verified so every flow can be tried at once.
@@ -74,7 +74,7 @@ export async function makeSeed(): Promise<Store> {
   ];
 
   return {
-    intents: [], activity: [], limits: [],
+    intents: [], activity: [], limits: [], owed: [],
     listings,
     users,
     leases: [

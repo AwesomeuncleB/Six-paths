@@ -71,6 +71,17 @@ export const inviteEmail = (name: string, access: string[]) => build({
   note: 'If you did not expect this, ignore this email.',
 });
 
+export const accountEmail = (account: string) => build({
+  subject: 'Your payout account changed', preview: 'Check that you did this.', title: 'Your payout account changed', body: [`We now pay you into ${account}.`, 'If you did not make this change, reset your password and contact us at once.'],
+  button: { label: 'Contact us', path: '/contact' },
+});
+export const payoutEmail = (amount: string, label: string, to: string) => build({
+  subject: `We sent ${amount}`, preview: label, title: `We sent ${amount}`, body: [`This is for ${label}.`, `Paid to: ${to}`, 'Your bank can take a short time to show it.'], button: { label: 'Open my dashboard', path: '/dashboard' },
+});
+export const depositEmail = (label: string, text: string) => build({
+  subject: 'Your caution deposit', preview: label, title: 'Your caution deposit', body: [text], button: { label: 'Open my dashboard', path: '/dashboard' }, note: 'If you do not agree, contact us.',
+});
+
 type Paid = { label: string; amount: string; reference: string; note?: string };
 export const paymentEmail = (kind: 'confirmed' | 'credited' | 'rejected', { label, amount, reference, note = '' }: Paid) => build({
   confirmed: { subject: 'We confirmed your payment', preview: `${amount} received.`, title: 'Payment confirmed', body: [`We received ${amount} for "${label}".`, note, `Reference: ${reference}`], button: { label: 'Open my dashboard', path: '/dashboard' } },

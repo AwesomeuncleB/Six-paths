@@ -2,6 +2,7 @@ import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
 import { find, howMany, read, tally, totalOf } from './db';
 import { forVisitors } from './market';
+import { maskPayee } from './owed';
 import { activeUnits } from './plans';
 import { unseal } from './private';
 import type { Category, PaymentIntent, User } from './types';
@@ -36,12 +37,16 @@ export async function dashboardView(u: User) {
     const [listings, people] = await read(
       find('listings', { id: unique([leases, bookings, purchases, p].flat().map(x => x.listingId)) }), find('users', { id: unique(repairs.map(r => r.repairerId)) }));
     return { user, notices: n, payments: p, settings: meta.settings, role: 'tenant' as const, waiting: waiting(open), leases, bookings, purchases, bills, repairs, listings: listings.map(forVisitors),
-      paid: totalOf(kinds.filter(k => k.by[0] !== 'wallet-topup')), people: people.map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' })) };
+      paid: totalOf(kinds.filter(k => !['wallet-topup', 'deposit-return'].includes(String(k.by[0])))), people: people.map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' })) };
   }
   if (u.role === 'agent') {
-    const [n, p, [meta], listings, commissions, status, perListing, open] = await read(notices, payments, find('meta'), find('listings', { agent_id: u.id }, newest), find('commissions', { agent_id: u.id }, newest),
-      tally('commissions', { agent_id: u.id }, ['status'], 'agent_amount'), tally('commissions', { agent_id: u.id }, ['listing_id'], 'agent_amount'), unfinished);
+    const [n, p, [meta], listings, commissions, status, perListing, open, owed, owedSums, later] = await read(notices, payments, find('meta'), find('listings', { agent_id: u.id }, newest), find('commissions', { agent_id: u.id }, newest),
+      tally('commissions', { agent_id: u.id }, ['status'], 'agent_amount'), tally('commissions', { agent_id: u.id }, ['listing_id'], 'agent_amount'), unfinished,
+      find('owed', { kind: 'owner', lister_id: u.id }, newest), tally('owed', { kind: 'owner', lister_id: u.id }, ['status', 'listing_id'], 'amount'), tally('owed', { kind: 'owner', lister_id: u.id, status: 'Due', ready: { gt: new Date().toISOString() } }, [], 'amount'));
     const ids = listings.map(l => l.id);
+    // Owners earn their payouts. Agents earn commission.
+    const owner = u.lister === 'owner', sumOf = (st: string) => totalOf(owedSums.filter(x => x.by[0] === st));
+    const live = listings.filter(l => !l.off && l.status !== 'Pending approval');
     const [leads, leases, sales] = await read(find('leads', { listing_id: ids }, newest), find('leases', { listing_id: ids, status: 'Active' }), find('purchases', { listing_id: ids }));
     // Who is in each of their spaces: names and dates only, no contact details.
     const [people] = await read(find('users', { id: unique([...leases.map(x => x.tenantId), ...sales.map(x => x.userId)]) }));
@@ -50,8 +55,10 @@ export async function dashboardView(u: User) {
       ...leases.map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
       ...sales.map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
     ];
-    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, waiting: waiting(open), used: activeUnits(listings), listings: listings.map(l => ({ ...forVisitors(l), priceLog: l.priceLog })), occupants, commissions, leads,
-      totals: Object.fromEntries(status.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>>, earned: Object.fromEntries(perListing.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>> };
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, waiting: waiting(open), used: activeUnits(listings), listings: listings.map(l => ({ ...forVisitors(l), priceLog: l.priceLog, payee: maskPayee(l.payee) })), occupants, commissions, leads,
+      owner, owed, needsAccount: owner ? !u.payee && live.length > 0 : live.some(l => !l.payee) || !u.payee,
+      totals: (owner ? { Paid: sumOf('Paid'), Due: sumOf('Due') - totalOf(later), Pending: totalOf(later) } : Object.fromEntries(status.map(x => [x.by[0], x.sum]))) as Partial<Record<string, number>>,
+      earned: Object.fromEntries(owner ? ids.map(id => [id, totalOf(owedSums.filter(x => x.by[1] === id))]) : perListing.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>> };
   }
   if (u.role === 'repairer') {
     const [n, p, kinds, [meta], jobs] = await read(notices, payments, paidByKind, find('meta'), find('repairs', { repairer_id: u.id }, newest));
@@ -63,14 +70,16 @@ export async function dashboardView(u: User) {
   // A sub-admin gets only the areas they can open.
   const can = (area: Area) => canOpen(u, area);
   const boss = isSuper(u);
-  const [n, [meta], admins, kinds, categories, earned, places, jobs, payouts, dueCommissions, pendingPeople, reviews, newLeads, repairers, agents, receipts] = await read(
+  const [n, [meta], admins, kinds, categories, earned, places, jobs, payouts, dueCommissions, pendingPeople, reviews, newLeads, repairers, agents, receipts, ownersNow, ownersAll, deposits, toAgents] = await read(
     notices, find('meta'), find('users', { role: 'admin' }),
     tally('payments', {}, ['kind'], 'amount'), tally('payments', {}, ['kind', 'category'], 'amount'), tally('commissions', { status: { not: 'Pending' } }, [], 'company_amount'),
     tally('listings', {}, ['status', 'category']), tally('repairs', {}, ['status']), tally('repairs', { payout: 'Due' }), tally('commissions', { status: 'Due', agent_id: { not: null } }),
     tally('users', { status: 'Pending' }), tally('users', { review: 1 }), tally('leads', { status: 'New' }),
-    find('users', { role: 'repairer', status: 'Active', verified: can('repairs') ? 1 : -1 }, { limit: MANY }), find('users', { role: 'agent', status: can('listings') ? 'Active' : '' }, { limit: 500 }), tally('intents', { status: 'Review' }));
+    find('users', { role: 'repairer', status: 'Active', verified: can('repairs') ? 1 : -1 }, { limit: MANY }), find('users', { role: 'agent', status: can('listings') ? 'Active' : '' }, { limit: 500 }), tally('intents', { status: 'Review' }),
+    tally('owed', { kind: 'owner', status: 'Due', ready: { lt: new Date().toISOString() } }, [], 'amount'), tally('owed', { kind: 'owner', status: 'Due' }, [], 'amount'), tally('owed', { kind: 'deposit', status: 'Held' }, [], 'amount'),
+    tally('commissions', { status: 'Due', agent_id: { not: null } }, [], 'agent_amount'));
   // Money from clients. Top-ups are counted when they are spent, and payouts go the other way.
-  const income = (k: unknown) => !['wallet-topup', 'commission-payout', 'repair-payout', 'subscription'].includes(String(k));
+  const income = (k: unknown) => !['wallet-topup', 'commission-payout', 'repair-payout', 'subscription', 'owner-payout', 'deposit-return'].includes(String(k));
   const rentals = places.filter(x => ['house-rent', 'shop', 'office'].includes(String(x.by[1])) && x.by[0] !== 'Pending approval');
   const jobsWith = (...s: string[]) => howMany(jobs.filter(x => s.includes(String(x.by[0]))));
   return {
@@ -80,9 +89,11 @@ export async function dashboardView(u: User) {
     agents: agents.map(x => ({ id: x.id, name: x.name })),
     badges: {
       pendingListings: can('listings') ? howMany(places.filter(x => x.by[0] === 'Pending approval')) : 0, newLeads: can('listings') ? howMany(newLeads) : 0,
-      repairs: can('repairs') ? jobsWith('Reported', 'Declined', 'Completed') : 0, payouts: can('payouts') ? howMany(payouts) + howMany(dueCommissions) : 0, receipts: can('payouts') ? howMany(receipts) : 0,
+      repairs: can('repairs') ? jobsWith('Reported', 'Declined', 'Completed') : 0, payouts: can('payouts') ? howMany(payouts) + howMany(dueCommissions) + howMany(ownersNow) : 0, receipts: can('payouts') ? howMany(receipts) : 0,
       people: can('people') ? howMany(pendingPeople) : 0, reviews: can('verification') ? howMany(reviews) : 0,
     },
+    // Money in the bank account that is not Six Paths' own.
+    holding: can('payouts') ? { owners: totalOf(ownersNow), later: totalOf(ownersAll) - totalOf(ownersNow), deposits: totalOf(deposits), agents: totalOf(toAgents) } : null,
     overview: can('payouts') ? {
       revenue: totalOf(kinds.filter(k => income(k.by[0]))), payments: howMany(kinds.filter(k => income(k.by[0]))), subscriptions: totalOf(kinds.filter(k => k.by[0] === 'subscription')),
       commission: totalOf(earned), rentals: howMany(rentals), occupied: howMany(rentals.filter(x => x.by[0] === 'Occupied')),

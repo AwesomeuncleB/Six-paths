@@ -231,7 +231,7 @@ export function SignUpForm({ plans }: { plans: PlanChoice }) {
             <legend className={label}>Your plan</legend>
             <div className="mt-2 grid gap-2">
               {[{ id: 'free' as const, title: 'Free', price: money(0), text: `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.share}% of each deal.` },
-                ...plans.tiers.map(t => ({ id: t.id, title: t.name, price: `${money(t.price)} / month`, text: `Up to ${t.limit} active listings. You keep the full ${plans.total}% commission.` }))].map(o => (
+                ...plans.tiers.map(t => ({ id: t.id, title: t.name, price: `${money(t.price)} / month`, text: `Up to ${t.limit} active listings. ${f.role === 'owner' ? 'Six Paths takes no commission.' : `You keep the full ${plans.total}% commission.`}` }))].map(o => (
                 <label key={o.id} className="flex cursor-pointer items-start gap-3 rounded-card border border-line-input bg-surface p-3 text-sm transition-colors hover:border-text has-checked:border-text has-checked:bg-cream-2 has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark">
                   <input type="radio" name="plan" className="mt-0.5 size-5 shrink-0 accent-ink outline-none" checked={plan === o.id} onChange={() => { setPlan(o.id); setError(''); }} />
                   <span className="min-w-0 flex-1"><span className="flex flex-wrap justify-between gap-x-3 font-semibold"><span>{o.title}</span><span className="tabular">{o.price}</span></span><span className="text-text-muted">{o.text}</span></span>

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Camera } from 'lucide-react';
+import { AccountPanel } from './account';
 import { Modal, SmallButton } from './ui';
 import { Avatar } from '@/components/site/avatar';
 import { useAction } from '@/lib/client';
@@ -40,6 +41,7 @@ export function ProfileDialog({ user, role, open, onClose }: { user: PublicUser;
       <dl className="grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
         {([['Name', user.name], ['Email', user.email], ['Phone', user.phone || 'Not set']] as const).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="break-words font-medium">{v}</dd></div>)}
       </dl>
+      {user.role !== 'admin' && <AccountPanel payee={user.payee} title="Your bank account" text={user.role === 'tenant' ? 'We return your caution deposit here.' : user.role === 'repairer' ? 'We pay you for your jobs here.' : user.lister === 'owner' ? 'We pay you the money from your properties here.' : 'We pay your commission here.'} />}
       <Link href="/forgot-password" className="justify-self-start text-sm font-medium text-gold-dark hover:underline">Change password</Link>
     </Modal>
   );

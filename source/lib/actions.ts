@@ -4,17 +4,18 @@ import { newReference, payMode } from './gateway';
 import { activeUnits, listerShare, offerFor, planNow, planOf, resumePaused, tierIds, tierNow, tiersOf, unitsOf } from './plans';
 import { isSamePrice, termsOf } from './prices';
 import { hashCode, messenger, newCode, type Message } from './messenger';
-import { inviteEmail, paymentEmail, statusEmail, verifyEmail } from './emails';
+import { accountEmail, depositEmail, inviteEmail, paymentEmail, payoutEmail, statusEmail, verifyEmail } from './emails';
 import { adminMay, adminsFor, areaIds, areas, isSuper, suspendReasons, type Area } from './access';
 import { hashPassword } from './auth';
 import { limit } from './limit';
 import { mask } from './lifecycle';
 import { isListed } from './market';
+import { accountText, owe, payeeOf, stayReady } from './owed';
 import { MAX_PHOTOS, photoId } from './photos';
 import { seal, unseal } from './private';
 import { AppError } from './store';
 import { checkDefs, isVerified, requiredChecks, verificationProgress, verifyReason } from './verification';
-import type { CheckId, Listing, PaymentKind, PaymentMethod, Purchase, Store, User } from './types';
+import type { CheckId, Listing, PaymentKind, Payee, PaymentMethod, Purchase, Store, User } from './types';
 
 const id = z.string().trim().min(1).max(100);
 const method = z.enum(['card', 'transfer', 'ussd', 'wallet']);
@@ -34,6 +35,8 @@ const listingInput = z.object({
   photos,
   agentId: z.string().max(100).nullable().optional(),
 });
+
+const account = { bank: text(60), name: text(100), number: z.string().trim().regex(/^\d{10}$/) };
 
 /** The amount that the payer saw. A price can change while somebody reads the page. */
 const expect = z.number().min(0).max(1e12).optional();
@@ -72,6 +75,10 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reviewCheck'), userId: id, check: z.enum(['email', 'phone', 'id', 'address', 'company', 'authority', 'ownership']), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
   z.object({ type: z.literal('confirmReceipt'), id }),
   z.object({ type: z.literal('rejectReceipt'), id, reason: z.string().trim().min(5).max(300) }),
+  z.object({ type: z.literal('payoutAccount'), ...account }),
+  z.object({ type: z.literal('ownerAccount'), id, ...account }),
+  z.object({ type: z.literal('payOwner'), id }),
+  z.object({ type: z.literal('returnDeposit'), id, back: z.number().int().min(0).max(1e10), reason: z.string().trim().max(300).optional() }),
   z.object({ type: z.literal('bankAccount'), bank: text(60), name: text(100), number: z.string().trim().regex(/^\d{10}$/) }),
   z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
   z.object({ type: z.literal('enterprisePlan'), id, limit: z.number().int().min(1).max(10_000), months: z.number().int().min(1).max(12), amount: z.number().min(1000).max(1e9) }),
@@ -101,6 +108,7 @@ function needRoom(s: Store, lister: User | null | undefined, units: number, mine
 }
 /** Gives the place back when a payment is confirmed or rejected. */
 export const dropHold = (s: Store, ref: string) => s.listings.forEach(l => { if (l.holds?.some(h => h.ref === ref)) { l.holds = l.holds.filter(h => h.ref !== ref); if (!l.holds.length) l.holds = undefined; } });
+const payeeFrom = async (a: { bank: string; name: string; number: string }): Promise<Payee> => ({ bank: a.bank, name: a.name, last4: a.number.slice(-4), number: await seal(a.number), changedAt: nowIso() });
 const uid = () => crypto.randomUUID().slice(0, 12);
 const nowIso = () => new Date().toISOString();
 const addMonths = (iso: string, months: number) => { const d = new Date(iso); d.setMonth(d.getMonth() + months); return d.toISOString(); };
@@ -155,13 +163,15 @@ async function charge(pay: Pay | undefined, s: Store, user: User, amount: number
 function addCommission(s: Store, l: Listing, deal: string, value: number, status: 'Pending' | 'Due') {
   const { commissionTotal } = s.settings;
   // The lister's plan on the day of the deal sets the split.
-  const agentPct = l.agentId ? listerShare(s.settings, planNow(s.users.find(u => u.id === l.agentId))) : 0;
+  const lister = s.users.find(u => u.id === l.agentId), agentPct = l.agentId ? listerShare(s.settings, planNow(lister)) : 0;
+  // An owner who lists their own property earns no commission. The money is in their payout (lib/owed.ts).
+  const own = lister?.lister === 'owner', agentAmount = own ? 0 : Math.round((value * agentPct) / 100);
   s.commissions.unshift({
     id: uid(), agentId: l.agentId, listingId: l.id, deal, dealValue: value,
-    agentAmount: Math.round((value * agentPct) / 100), companyAmount: Math.round((value * (commissionTotal - agentPct)) / 100),
-    status, date: nowIso(),
+    agentAmount, companyAmount: Math.round((value * (commissionTotal - agentPct)) / 100),
+    status: own && status === 'Due' ? 'Paid' : status, date: nowIso(),
   });
-  if (l.agentId) notify(s, l.agentId, `New ${status === 'Due' ? '' : 'pending '}commission of ${money((value * agentPct) / 100)} on ${l.title}.`);
+  if (l.agentId && !own) notify(s, l.agentId, `New ${status === 'Due' ? '' : 'pending '}commission of ${money(agentAmount)} on ${l.title}.`);
 }
 
 function getListing(s: Store, listingId: string, flow?: string) {
@@ -305,9 +315,11 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const plan = rentPlans.find(p => p.id === a.plan)!;
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `${l.title}: ${q.lines[0].label}`, l.id);
       const start = nowIso();
-      s.leases.unshift({ id: uid(), listingId: l.id, tenantId: u.id, start, end: addMonths(start, 12), annualRent: l.price, plan: a.plan, status: 'Active' });
+      const deal = uid();
+      owe(s, l, { deal, userId: u.id, reference, label: `${l.title}: first payment`, paid: q.dueNow, value: l.price, deposit: l.deposit, depositUntil: addMonths(start, 12) });
+      s.leases.unshift({ id: deal, listingId: l.id, tenantId: u.id, start, end: addMonths(start, 12), annualRent: l.price, plan: a.plan, status: 'Active' });
       for (let i = 1; i < plan.parts; i++) {
-        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: l.price / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
+        s.bills.push({ id: uid(), deal, userId: u.id, listingId: l.id, label: `Rent, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: l.price / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
       }
       l.status = 'Occupied';
       addCommission(s, l, `${categories.find(c => c.id === l.category)!.short} lease`, l.price, 'Due');
@@ -327,9 +339,13 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const reference = await charge(pay, s, u, q.dueNow, a.method, 'rent', `Renewal: ${l.title}`, l.id);
       const start = lease.end;
       lease.end = addMonths(start, 12);
+      // A renewal is a new deal with its own commission. The deposit stays with us until the new end.
+      const deal = `${lease.id}:${start.slice(0, 10)}`;
+      owe(s, l, { deal, userId: u.id, reference, label: `${l.title}: renewal`, paid: q.dueNow, value: lease.annualRent });
+      s.owed.filter(o => o.kind === 'deposit' && o.deal === lease.id && o.status === 'Held').forEach(o => { o.ready = lease.end; });
       lease.plan = a.plan;
       for (let i = 1; i < plan.parts; i++) {
-        s.bills.push({ id: uid(), userId: u.id, listingId: l.id, label: `Rent renewal, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: lease.annualRent / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
+        s.bills.push({ id: uid(), deal, userId: u.id, listingId: l.id, label: `Rent renewal, months ${i * plan.months + 1} to ${(i + 1) * plan.months}`, amount: lease.annualRent / plan.parts, dueDate: addMonths(start, i * plan.months), status: 'Due' });
       }
       addCommission(s, l, 'Lease renewal', lease.annualRent, 'Due');
       notifyAdmins(s, 'payouts', `${u.name} renewed ${l.title}.`);
@@ -361,7 +377,9 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const q = stayQuote(l, nights, a.count, flow === 'hotel' ? a.mode : 'full');
       const reference = await charge(pay, s, u, q.dueNow, a.method, flow, `${nights} night${nights > 1 ? 's' : ''}, ${l.title}`, l.id);
       const full = q.dueNow >= q.total;
-      s.bookings.unshift({ id: uid(), listingId: l.id, userId: u.id, checkIn: new Date(a.checkIn).toISOString(), checkOut: new Date(a.checkOut).toISOString(), nights, guests: flow === 'shortlet' ? a.count : 0, rooms: flow === 'hotel' ? a.count : 1, total: q.total, paid: q.dueNow, status: full ? 'Confirmed' : 'Reserved', createdAt: nowIso() });
+      const deal = uid(), value = l.price * nights * (flow === 'hotel' ? a.count : 1);
+      owe(s, l, { deal, userId: u.id, reference, label: `${l.title}: ${nights} night${nights > 1 ? 's' : ''}`, paid: q.dueNow, value, ready: stayReady(a.checkIn), deposit: flow === 'shortlet' ? l.deposit : 0, depositUntil: new Date(a.checkOut).toISOString() });
+      s.bookings.unshift({ id: deal, listingId: l.id, userId: u.id, checkIn: new Date(a.checkIn).toISOString(), checkOut: new Date(a.checkOut).toISOString(), nights, guests: flow === 'shortlet' ? a.count : 0, rooms: flow === 'hotel' ? a.count : 1, total: q.total, paid: q.dueNow, status: full ? 'Confirmed' : 'Reserved', createdAt: nowIso() });
       addCommission(s, l, `${flow === 'hotel' ? 'Hotel' : 'Shortlet'}, ${nights} night${nights > 1 ? 's' : ''}`, l.price * nights * (flow === 'hotel' ? a.count : 1), full ? 'Due' : 'Pending');
       notify(s, u.id, `Booking ${full ? 'confirmed' : 'reserved'}: ${l.title}, ${nights} night${nights > 1 ? 's' : ''}.`);
       notifyAdmins(s, 'payouts', `${u.name} booked ${l.title} for ${nights} night${nights > 1 ? 's' : ''}.`);
@@ -373,9 +391,10 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (b.paid >= b.total) fail('This booking is already paid.');
       const l = getListing(s, b.listingId);
       const reference = await charge(pay, s, u, b.total - b.paid, a.method, 'hotel', `Balance: ${l.title}`, l.id);
+      owe(s, l, { deal: b.id, userId: u.id, reference, label: `${l.title}: balance`, paid: b.total - b.paid, ready: stayReady(b.checkIn) });
       b.paid = b.total;
       b.status = 'Confirmed';
-      s.commissions.filter(c => c.listingId === l.id && c.status === 'Pending').slice(0, 1).forEach(c => (c.status = 'Due'));
+      s.commissions.filter(c => c.listingId === l.id && c.status === 'Pending').slice(0, 1).forEach(c => (c.status = c.agentAmount || !c.agentId ? 'Due' : 'Paid'));
       return { message: 'Balance paid. Your stay is confirmed.', reference };
     }
     case 'buy': {
@@ -394,7 +413,9 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
         const last = i === plan.months;
         schedule.push({ id: uid(), label: `Month ${i}`, due: addMonths(start, i), amount: last ? l.price - q.dueNow - q.monthly * (plan.months - 1) : q.monthly, status: i === 1 ? 'Due' : 'Upcoming' });
       }
-      s.purchases.unshift({ id: uid(), listingId: l.id, userId: u.id, plan: a.plan, total: l.price, schedule, status: plan.months ? 'In progress' : 'Completed', createdAt: start });
+      const deal = uid();
+      owe(s, l, { deal, userId: u.id, reference, label: `${l.title}: ${plan.months ? 'initial deposit' : 'full price'}`, paid: q.dueNow, value: l.price });
+      s.purchases.unshift({ id: deal, listingId: l.id, userId: u.id, plan: a.plan, total: l.price, schedule, status: plan.months ? 'In progress' : 'Completed', createdAt: start });
       l.status = plan.months ? 'Reserved' : 'Sold';
       addCommission(s, l, `${l.category === 'land' ? 'Land' : 'House'} sale${plan.months ? `, ${plan.months}-month plan` : ''}`, l.price, plan.months ? 'Pending' : 'Due');
       notifyAdmins(s, 'payouts', `${u.name} ${plan.months ? 'started a payment plan for' : 'bought'} ${l.title}.`);
@@ -407,13 +428,14 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (item.status === 'Paid') fail('Already paid.');
       const l = getListing(s, p.listingId);
       const reference = await charge(pay, s, u, item.amount, a.method, 'installment', `${item.label}: ${l.title}`, l.id);
+      owe(s, l, { deal: p.id, userId: u.id, reference, label: `${l.title}: ${item.label.toLowerCase()}`, paid: item.amount });
       item.status = 'Paid';
       const next = p.schedule.find(x => x.status === 'Upcoming');
       if (next && !p.schedule.some(x => x.status === 'Due')) next.status = 'Due';
       if (p.schedule.every(x => x.status === 'Paid')) {
         p.status = 'Completed';
         l.status = 'Sold';
-        s.commissions.filter(c => c.listingId === l.id && c.status === 'Pending').forEach(c => (c.status = 'Due'));
+        s.commissions.filter(c => c.listingId === l.id && c.status === 'Pending').forEach(c => (c.status = c.agentAmount || !c.agentId ? 'Due' : 'Paid'));
         notify(s, u.id, `Congratulations, ${l.title} is fully paid. Title transfer has started.`);
       }
       return { message: `${item.label} paid.`, reference };
@@ -423,6 +445,8 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const b = s.bills.find(x => x.id === a.billId && x.userId === u.id) ?? fail('Bill not found.');
       if (b.status === 'Paid') fail('This bill is already paid.');
       const reference = await charge(pay, s, u, b.amount, a.method, 'bill', b.label, b.listingId);
+      const place = s.listings.find(x => x.id === b.listingId);
+      if (place) owe(s, place, { deal: b.deal ?? b.id, userId: u.id, reference, label: `${place.title}: ${b.label.toLowerCase()}`, paid: b.amount });
       b.status = 'Paid';
       return { message: `${b.label} paid.`, reference };
     }
@@ -649,6 +673,49 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       dropHold(s, i.reference);
       notify(s, payer.id, `We could not confirm your payment of ${money(i.amount)} for "${i.label}". ${a.reason}`);
       return { message: `Payment ${i.reference} rejected.`, send: { channel: 'email', to: payer.email, ...paymentEmail('rejected', { label: i.label, amount: money(i.amount), reference: i.reference, note: a.reason }) } };
+    }
+    case 'payoutAccount': {
+      const u = need(user, 'tenant', 'agent', 'repairer');
+      const changed = !!u.payee;
+      u.payee = await payeeFrom(a);
+      notify(s, u.id, `Your bank account for payouts is now ${accountText(u.payee)}. If you did not do this, contact us at once.`);
+      return { message: `We will pay you into ${accountText(u.payee)}.`, send: changed ? { channel: 'email', to: u.email, ...accountEmail(accountText(u.payee)) } : undefined };
+    }
+    case 'ownerAccount': {
+      const u = need(user, 'agent', 'admin');
+      const l = getListing(s, a.id);
+      if (u.role === 'agent' && l.agentId !== u.id) fail('Listing not found.');
+      l.payee = await payeeFrom(a);
+      if (u.role === 'admin' && l.agentId) notify(s, l.agentId, `Six Paths changed the owner's bank account for "${l.title}" to ${accountText(l.payee)}.`);
+      return { message: `The owner's money for ${l.title} goes to ${accountText(l.payee)}.` };
+    }
+    case 'payOwner': {
+      const admin = need(user, 'admin');
+      const o = s.owed.find(x => x.id === a.id && x.kind === 'owner') ?? fail('Payout not found.');
+      if (o.status !== 'Due') fail('This is already paid.');
+      if (o.ready > nowIso()) fail(`You can pay this out from ${new Date(o.ready).toLocaleDateString('en-GB')}.`);
+      const l = s.listings.find(x => x.id === o.listingId), lister = s.users.find(x => x.id === o.listerId);
+      const to = payeeOf(l, lister) ?? fail('There is no bank account for this owner yet. Ask the lister to add it.');
+      o.status = 'Paid'; o.paidAt = nowIso(); o.paidTo = `${to.name}, ${accountText(to)}`;
+      s.payments.unshift({ id: uid(), reference: newReference(), userId: o.listerId ?? admin.id, listingId: o.listingId, kind: 'owner-payout', label: `Owner payout: ${o.label}`, amount: o.amount, method: 'payout', status: 'Successful', date: nowIso() });
+      if (!lister) return { message: `${money(o.amount)} to ${o.paidTo} is recorded.` };
+      notify(s, lister.id, `We paid ${money(o.amount)} to ${o.paidTo} for ${o.label}.`);
+      return { message: `${money(o.amount)} to ${o.paidTo} is recorded.`, send: { channel: 'email', to: lister.email, ...payoutEmail(money(o.amount), o.label, o.paidTo) } };
+    }
+    case 'returnDeposit': {
+      need(user, 'admin');
+      const o = s.owed.find(x => x.id === a.id && x.kind === 'deposit') ?? fail('Deposit not found.');
+      if (o.status !== 'Held') fail('This deposit is already returned.');
+      if (a.back > o.amount) fail(`The deposit is ${money(o.amount)}.`);
+      const kept = o.amount - a.back, client = s.users.find(x => x.id === o.userId) ?? fail('User not found.');
+      if (kept && (a.reason ?? '').length < 5) fail('Give the reason for the part that you keep back.');
+      o.status = 'Returned'; o.paidAt = nowIso(); o.returned = a.back; o.reason = kept ? a.reason : undefined;
+      if (a.back) s.payments.unshift({ id: uid(), reference: newReference(), userId: client.id, listingId: o.listingId, kind: 'deposit-return', label: o.label, amount: a.back, method: 'payout', status: 'Successful', date: nowIso() });
+      // The part for damage belongs to the owner.
+      if (kept) s.owed.push({ ...o, id: uid(), deal: `${o.deal}:deposit`, kind: 'owner', label: `${o.label}: ${a.reason}`, paid: kept, amount: kept, status: 'Due', ready: nowIso(), date: nowIso(), paidAt: undefined, returned: undefined, reason: undefined });
+      const told = kept ? `We returned ${money(a.back)} of your ${money(o.amount)} caution deposit. Reason: ${a.reason}` : `We returned your caution deposit of ${money(o.amount)}.`;
+      notify(s, client.id, told);
+      return { message: `${client.name}: ${money(a.back)} returned${kept ? `, ${money(kept)} for the owner` : ''}.`, send: { channel: 'email', to: client.email, ...depositEmail(o.label, told) } };
     }
     case 'bankAccount': {
       need(user, 'admin');

@@ -25,6 +25,8 @@ export type Listing = {
   /** Floor area in m², or plot area for land. */
   size: number;
   image: string;
+  /** The property owner's bank account, when somebody else listed the property. */
+  payee?: Payee;
   /** True while the person who listed it is suspended. */
   hidden?: boolean;
   /** True when the lister turned it off. It does not show on the site and takes no place in a plan. */
@@ -80,6 +82,8 @@ export type User = {
   suspension?: { reason: string; note: string; by: string; at: string };
   /** Admins only: the areas a sub-admin can use. Not set means super admin. */
   access?: Area[];
+  /** Where we pay this person. */
+  payee?: Payee;
   /** ID of the uploaded profile photo. */
   photo?: string;
   /** Sign-in protection. Never sent to the browser. */
@@ -127,7 +131,7 @@ export type PublicUser = Omit<User, 'passwordHash' | 'salt' | 'security'>;
 
 export type PaymentMethod = 'card' | 'transfer' | 'ussd' | 'wallet';
 
-export type PaymentKind = 'rent' | 'shortlet' | 'hotel' | 'sale' | 'installment' | 'bill' | 'wallet-topup' | 'commission-payout' | 'repair-payout' | 'subscription';
+export type PaymentKind = 'rent' | 'shortlet' | 'hotel' | 'sale' | 'installment' | 'bill' | 'wallet-topup' | 'commission-payout' | 'repair-payout' | 'subscription' | 'owner-payout' | 'deposit-return';
 
 export type Payment = {
   id: string;
@@ -186,6 +190,8 @@ export type Purchase = {
 };
 
 export type Bill = {
+  /** The lease that it belongs to. */
+  deal?: string;
   id: string;
   userId: string;
   listingId: string;
@@ -211,6 +217,41 @@ export type Repair = {
   payout: 'Not due' | 'Due' | 'Paid';
   history: { status: string; date: string }[];
   createdAt: string;
+};
+
+/** A bank account that Six Paths pays into. `number` is locked (lib/private.ts) and never leaves the server like that. */
+export type Payee = { bank: string; name: string; last4: string; number?: string; changedAt: string };
+
+/** Money from a client that belongs to somebody else. See lib/owed.ts. */
+export type Owed = {
+  id: string;
+  /** owner: the property owner's part of one payment. deposit: a caution deposit that we keep for the client. */
+  kind: 'owner' | 'deposit';
+  listingId: string;
+  listerId: string | null;
+  /** The client who paid. */
+  userId: string;
+  /** The lease, booking or purchase that the money is for. */
+  deal: string;
+  reference: string;
+  label: string;
+  /** What the client paid, without the caution deposit. */
+  paid: number;
+  /** The commission that came out of this payment, and what is still to come from the next ones. */
+  commission: number;
+  commissionLeft: number;
+  /** What we must pay out. */
+  amount: number;
+  status: 'Due' | 'Paid' | 'Held' | 'Returned';
+  /** We pay out from this day. For a deposit: the day the lease or stay ends. */
+  ready: string;
+  date: string;
+  paidAt?: string;
+  /** Bank and last digits of the account that we paid. */
+  paidTo?: string;
+  /** Deposits: what the client got back, and why it was less. */
+  returned?: number;
+  reason?: string;
 };
 
 export type Commission = {
@@ -288,6 +329,7 @@ export type Store = {
   bills: Bill[];
   repairs: Repair[];
   commissions: Commission[];
+  owed: Owed[];
   leads: Lead[];
   notices: Notice[];
   /** Payments sent to Monnify. */

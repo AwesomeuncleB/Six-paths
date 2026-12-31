@@ -5,6 +5,7 @@ export function forVisitors(l: Listing): Listing {
   const copy = { ...l };
   delete copy.holds;
   delete copy.priceLog;
+  delete copy.payee;
   return copy;
 }
 

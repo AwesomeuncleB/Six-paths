@@ -6,6 +6,8 @@ import { BadgeCheck, Banknote, Building2, CalendarClock, Coins, Home, LayoutGrid
 import { Modal, Panel, Shell, SmallButton, Stat, Table, fieldClass, labelClass, useTab, type NavItem } from './ui';
 import { ListingForm } from './agent';
 import { ListingSheet, useListingParam } from './listing-sheet';
+import { AccountCell, OwnerPayouts } from './owed';
+import { AccountPanel } from './account';
 import { PagedPanel } from './paged';
 import { PricePanel } from './price';
 import { PeoplePanel } from './people';
@@ -112,12 +114,13 @@ export function AdminDashboard({ view }: { view: AdminView }) {
 
       {tab === 'payouts' && <>
         <ReceiptsPanel bank={view.settings.bank} />
-        <PagedPanel kind="commissionsDue" title="Agent commission due" description={`Free plan: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`} head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', '']} empty="No commission due."
+        <OwnerPayouts holding={view.holding} />
+        <PagedPanel kind="commissionsDue" title="Agent commission due" description={`Free plan: the agent gets ${view.settings.agentShare}% and Six Paths gets ${view.settings.commissionTotal - view.settings.agentShare}%. Monthly plan: the agent gets the full ${view.settings.commissionTotal}%.`} head={['Date', 'Agent', 'Property', 'Deal', 'Agent share', 'Six Paths share', 'Pay into', '']} empty="No commission due."
           row={(c, p) => [shortDate(c.date), p.people[c.agentId ?? ''] ?? '', p.places[c.listingId]?.title ?? '', c.deal, <span key="a" className="tabular font-semibold">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>,
-            <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payCommission', id: c.id }, { confirm: paidOut(money(c.agentAmount), p.people[c.agentId ?? ''] ?? 'the agent') })}>Pay out</SmallButton>]} />
-        <PagedPanel kind="repairPayouts" title="Repairer payouts due" head={['Job', 'Repairer', 'Property', 'Job fee', 'Payout', '']} empty="No repairer payouts due."
+            <AccountCell key="t" to={p.accounts[c.id]} />, <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payCommission', id: c.id }, { confirm: paidOut(money(c.agentAmount), p.people[c.agentId ?? ''] ?? 'the agent') })}>Pay out</SmallButton>]} />
+        <PagedPanel kind="repairPayouts" title="Repairer payouts due" head={['Job', 'Repairer', 'Property', 'Job fee', 'Payout', 'Pay into', '']} empty="No repairer payouts due."
           row={(r, p) => [r.category, p.people[r.repairerId ?? ''] ?? '', p.places[r.listingId]?.address ?? '', <span key="c" className="tabular">{money(r.cost)}</span>, <span key="n" className="tabular font-semibold">{money(net(r.cost))}</span>,
-            <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payRepair', id: r.id }, { confirm: paidOut(money(net(r.cost)), p.people[r.repairerId ?? ''] ?? 'the repairer') })}>Pay out</SmallButton>]} />
+            <AccountCell key="t" to={p.accounts[r.id]} />, <SmallButton key="b" disabled={busy} onClick={() => run({ type: 'payRepair', id: r.id }, { confirm: paidOut(money(net(r.cost)), p.people[r.repairerId ?? ''] ?? 'the repairer') })}>Pay out</SmallButton>]} />
         <PagedPanel kind="commissions" title="Commission ledger" head={['Date', 'Property', 'Deal', 'Listed by', 'Deal value', 'Agent', 'Six Paths', 'Status']} empty="No commission yet."
           row={(c, p) => [shortDate(c.date), p.places[c.listingId]?.title ?? '', c.deal, p.people[c.agentId ?? ''] ?? 'Six Paths', <span key="v" className="tabular">{money(c.dealValue)}</span>, <span key="a" className="tabular">{money(c.agentAmount)}</span>, <span key="c" className="tabular">{money(c.companyAmount)}</span>, <StatusPill key="s" status={c.status} />]} />
       </>}
@@ -209,6 +212,7 @@ function OpenListing({ id, onClose, approve }: { id: string; onClose: () => void
       ...(x.money ? [['Income from it', money(x.money.income)], ['Six Paths commission', money(x.money.commission)]] as [string, string][] : []),
     ] : []}>
       {approve && x?.listing.status === 'Pending approval' && <div className="mt-4"><SmallButton disabled={busy} onClick={() => run({ type: 'listingStatus', id, status: 'Available' }, { confirm: approveListing(x.listing) })}><ShieldCheck className="size-3.5" />Approve listing</SmallButton></div>}
+      {approve && x && !x.ownLister && <div className="mt-5"><AccountPanel payee={x.listing.payee} listing={x.listing} title="Property owner's bank account" text={x.listing.agentId ? 'The owner gets the money for this property here.' : 'Add it when the property belongs to somebody else. Without it, the site treats the property as your own.'} /></div>}
       {approve && x && x.listing.status !== 'Sold' && <PricePanel key={x.listing.price} listing={x.listing} admin />}
     </ListingSheet>
   );

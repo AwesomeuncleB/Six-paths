@@ -1,6 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { demoData, isDemo } from './demo';
 import { rightHost } from './hosts';
+import { maskPayee } from './owed';
 import type { PublicUser, User } from './types';
 
 export const SESSION_COOKIE = 'sp_session';
@@ -88,7 +89,8 @@ export function userOf(users: User[], session: Awaited<ReturnType<typeof readSes
 
 export function publicUser(u: User): PublicUser {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { passwordHash, salt, security, ...rest } = u;
+  const { passwordHash, salt, security, ...open } = u;
+  const rest = { ...open, payee: maskPayee(u.payee) };
   if (!u.verification) return rest;
   // Strip one-time code hashes: they must never reach the browser.
   const verification = Object.fromEntries(Object.entries(u.verification).map(([k, c]) => {

@@ -4,7 +4,7 @@ import { demoData, removeDemo } from './demo';
 import { mask } from './lifecycle';
 import { nextStep } from './plans';
 import { makeSeed } from './seed';
-import type { Activity, Bill, Booking, Commission, Lead, Lease, Limit, Listing, Notice, Payment, PaymentIntent, Purchase, Repair, Settings, Store, User } from './types';
+import type { Activity, Bill, Booking, Commission, Lead, Lease, Limit, Listing, Notice, Owed, Payment, PaymentIntent, Purchase, Repair, Settings, Store, User } from './types';
 import { isVerified } from './verification';
 
 /**
@@ -18,7 +18,7 @@ import { isVerified } from './verification';
  */
 export type Rows = {
   users: User; listings: Listing; payments: Payment; leases: Lease; bookings: Booking; purchases: Purchase; bills: Bill; repairs: Repair;
-  commissions: Commission; leads: Lead; notices: Notice; intents: PaymentIntent; activity: Activity; limits: Limit; meta: { id: string; settings: Settings };
+  commissions: Commission; owed: Owed; leads: Lead; notices: Notice; intents: PaymentIntent; activity: Activity; limits: Limit; meta: { id: string; settings: Settings };
 };
 export type Table = keyof Rows;
 type Value = string | number | null;
@@ -51,6 +51,7 @@ const defs: { [K in Table]: Def<Rows[K]> } = {
   bills: { key: id, index: ['user_id, status'], cols: { user_id: b => b.userId, listing_id: b => b.listingId, status: b => b.status, due: b => b.dueDate } },
   repairs: { key: id, index: ['listing_id', 'reported_by', 'repairer_id', 'status', 'payout', 'created'], cols: { listing_id: r => r.listingId, reported_by: r => r.reportedBy, repairer_id: r => r.repairerId, status: r => r.status, payout: r => r.payout, created: r => r.createdAt } },
   commissions: { key: id, index: ['agent_id, created', 'listing_id, status', 'status, created', 'created'], cols: { agent_id: c => c.agentId, listing_id: c => c.listingId, status: c => c.status, agent_amount: c => c.agentAmount, company_amount: c => c.companyAmount, created: c => c.date } },
+  owed: { key: id, index: ['kind, status, ready', 'lister_id, created', 'deal', 'listing_id'], cols: { kind: o => o.kind, status: o => o.status, listing_id: o => o.listingId, lister_id: o => o.listerId, user_id: o => o.userId, deal: o => o.deal, amount: o => o.amount, ready: o => o.ready, created: o => o.date } },
   leads: { key: id, index: ['listing_id, created', 'status', 'created'], cols: { listing_id: l => l.listingId, status: l => l.status, created: l => l.createdAt } },
   notices: { key: id, index: ['user_id, created', 'created'], cols: { user_id: n => n.userId, read: n => Number(n.read), created: n => n.date } },
   intents: { key: i => i.reference, index: ['created'], cols: { user_id: i => i.userId, status: i => i.status, created: i => i.createdAt } },
@@ -141,7 +142,7 @@ function columnsOf(t: Table, r: Rows[Table]) {
 /** What a new database starts with: the record from before the tables, or a new one. */
 async function firstData(old: Store | null): Promise<Edit[]> {
   const s = old ?? (await makeSeed());
-  s.intents ??= []; s.activity ??= []; s.limits = [];
+  s.intents ??= []; s.activity ??= []; s.owed ??= []; s.limits = [];
   if (!demoData()) removeDemo(s);
   const category = new Map(s.listings.map(l => [l.id, l.category]));
   const closed = new Set(s.users.filter(u => u.status === 'Suspended').map(u => u.id));
@@ -247,7 +248,7 @@ async function clearTestMoney() {
   const known = await sql({ sql: `SELECT 1 FROM ${PREFIX}backup WHERE id = ?`, args: [REAL] }).catch(e => { if (/no such table/i.test(String(e))) return null; throw e; });
   if (known?.[0].rows.length) return;
   if (!known) await sql({ sql: `CREATE TABLE IF NOT EXISTS ${PREFIX}backup (id TEXT PRIMARY KEY, data TEXT NOT NULL)`, args: [] });
-  const money = ['payments', 'leases', 'bookings', 'purchases', 'bills', 'commissions', 'intents'] as const;
+  const money = ['payments', 'leases', 'bookings', 'purchases', 'bills', 'commissions', 'intents', 'owed'] as const;
   const [users, listings, ...rows] = (await turso.read([find('users'), find('listings'), ...money.map(t => find(t))])) as Row[][];
   const places = new Set([...rows[1], ...rows[3]].map(r => (r.value as Lease | Purchase).listingId));
   const paid = users.filter(r => (r.value as User).wallet || (r.value as User).subscription);
@@ -288,8 +289,7 @@ const turso: Backend = {
   async start() {
     const isReady = () => sql({ sql: `SELECT 1 FROM ${PREFIX}meta WHERE id = ?`, args: [READY] }).then(([r]) => r.rows.length > 0, e => { if (/no such table/i.test(String(e))) return false; throw e; });
     const finish = async () => { if (!demoData()) await clearTestMoney(); };
-    if (await isReady()) return finish();
-    await sql(...tableNames.flatMap(t => {
+    const makeTables = () => sql(...tableNames.flatMap(t => {
       const d = defs[t], name = PREFIX + t;
       return [
         { sql: `CREATE TABLE IF NOT EXISTS ${name} (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL${Object.keys(d.cols).map(c => `, ${c}`).join('')})`, args: [] },
@@ -297,6 +297,12 @@ const turso: Backend = {
         ...d.index.map((c, i) => ({ sql: `CREATE INDEX IF NOT EXISTS ${name}_${i} ON ${name} (${c})`, args: [] })),
       ];
     }));
+    if (await isReady()) {
+      // A version of the site can add a table to a database that is already in use.
+      await sql({ sql: `SELECT 1 FROM ${PREFIX}owed LIMIT 1`, args: [] }).catch(e => { if (/no such table/i.test(String(e))) return makeTables(); throw e; });
+      return finish();
+    }
+    await makeTables();
     // The old record stays where it is, as a backup.
     const [old] = await sql({ sql: 'SELECT data FROM workspace WHERE id = ?', args: ['sixpaths:store:v5'] }).catch(e => { if (/no such table/i.test(String(e))) return [{ rows: [] as Value[][], changes: 0 }]; throw e; });
     const saved = await turso.commit(await firstData(old.rows[0] ? (JSON.parse(String(old.rows[0][0])) as Store) : null));
@@ -333,7 +339,8 @@ function open(): Files {
     const at = fs.statSync(FILE()).mtimeMs;
     if (g.__sixpathsFile?.at !== at) g.__sixpathsFile = { at, data: JSON.parse(fs.readFileSync(FILE(), 'utf-8')) as Files };
   } catch { /* no file yet, or a read-only disk: use memory */ }
-  g.__sixpathsFile ??= { at: 0, data: Object.fromEntries(tableNames.map(t => [t, {}])) as Files };
+  g.__sixpathsFile ??= { at: 0, data: {} as Files };
+  for (const t of tableNames) g.__sixpathsFile.data[t] ??= {};
   return g.__sixpathsFile.data;
 }
 function save(data: Files) {

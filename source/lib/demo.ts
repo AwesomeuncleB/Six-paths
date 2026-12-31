@@ -25,6 +25,7 @@ export function removeDemo(s: Store): boolean {
   s.payments = s.payments.filter(x => real(x.listingId, x.userId));
   s.repairs = s.repairs.filter(x => real(x.listingId, x.reportedBy));
   s.commissions = s.commissions.filter(x => real(x.listingId, x.agentId));
+  s.owed = s.owed.filter(x => real(x.listingId, x.userId, x.listerId));
   // Somebody real may have asked about a sample listing, so only the two sample enquiries go.
   s.leads = s.leads.filter(x => x.id !== 'lead-1' && x.id !== 'lead-2');
   s.notices = s.notices.filter(x => !demo.has(x.userId));
