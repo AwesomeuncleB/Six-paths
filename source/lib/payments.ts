@@ -3,10 +3,14 @@ import { adminsFor } from './access';
 import { money } from './catalog';
 import { checkoutStatus, newReference, payMode, startCheckout } from './gateway';
 import { find, read } from './db';
+import { termsOf, withAgreedPrice } from './prices';
 import { loadFor } from './scope';
 import { AppError, change, Work } from './store';
 import { startTransfer } from './manual';
 import type { PaymentIntent, PaymentMethod, Store } from './types';
+
+/** The price on the listing now, to keep with a payment. */
+export const agreed = (s: Store, listingId: string | null) => { const l = s.listings.find(x => x.id === listingId); return l && termsOf(l); };
 
 /** Does this action need Monnify, or can it run at once? */
 export const needsCheckout = (a: Action): a is Action & { method: 'card' | 'transfer' | 'ussd' } => 'method' in a && a.method !== 'wallet' && payMode() !== 'test';
@@ -28,7 +32,7 @@ export async function startPayment(userId: string | null, action: Action & { met
   const amount = Math.round(quote.amount * 100) / 100;
   const checkout = await startCheckout({ reference, amount, label: quote.label, name: user.name, email: user.email, method: action.method, returnUrl: `${origin}/payments/${reference}` })
     .catch(e => { console.error('Checkout did not start', e); throw new AppError('We could not reach the payment page. You have not paid. Please try again.'); });
-  await change(async () => {}, s => { s.intents.push({ reference, transaction: checkout.transaction, userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, status: 'Pending', createdAt: new Date().toISOString() }); });
+  await change(async () => {}, s => { s.intents.push({ reference, transaction: checkout.transaction, userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, terms: agreed(store, quote.listingId), status: 'Pending', createdAt: new Date().toISOString() }); });
   return { message: 'Opening the payment page.', reference, checkoutUrl: checkout.url };
 }
 
@@ -42,7 +46,9 @@ export async function complete(s: Store, i: PaymentIntent, method: PaymentMethod
   // Run on a copy, so an action that fails part of the way changes nothing.
   const copy = structuredClone(s);
   try {
+    const back = withAgreedPrice(copy, i);
     const done = await runAction(copy, i.userId, i.action, { reference, amount: i.amount, method });
+    back();
     Object.assign(s, copy);
     Object.assign(s.intents.find(x => x.reference === reference)!, { status: 'Done', message: done.message });
   } catch (e) {

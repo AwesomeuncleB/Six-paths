@@ -6,8 +6,9 @@ import { paymentEmail, receiptEmail } from './emails';
 import { newReference } from './gateway';
 import { limit, limitsNamed } from './limit';
 import type { Message } from './messenger';
-import { complete } from './payments';
+import { agreed, complete } from './payments';
 import { removeFile, savePhoto } from './photo-store';
+import { keptUntil, priceKept, withAgreedPrice } from './prices';
 import { loadFor } from './scope';
 import { AppError, change } from './store';
 import type { PaymentIntent, Store, User } from './types';
@@ -27,11 +28,11 @@ export async function startTransfer(store: Store, user: User, action: Action, qu
   const amount = Math.round(quote.amount * 100) / 100, key = JSON.stringify(action);
   const reference = await change(w => w.load(find('intents', { user_id: user.id, status: 'Pending' })), s => {
     const open = s.intents.filter(i => i.manual);
-    const same = open.find(i => i.amount === amount && JSON.stringify(i.action) === key);
+    const same = open.find(i => i.amount === amount && keptUntil(i) > Date.now() && JSON.stringify(i.action) === key);
     if (same) return same.reference;
     if (open.length >= 20) throw new AppError('You have too many unfinished payments. Finish one of them first.');
     const fresh = newReference();
-    s.intents.push({ reference: fresh, transaction: '', userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, status: 'Pending', manual: {}, createdAt: now() });
+    s.intents.push({ reference: fresh, transaction: '', userId: user.id, action, amount, label: quote.label, listingId: quote.listingId, terms: agreed(store, quote.listingId), status: 'Pending', manual: {}, createdAt: now() });
     return fresh;
   });
   return { message: 'Opening the payment page.', reference, checkoutUrl: `/payments/${reference}` };
@@ -60,7 +61,10 @@ export async function sendReceipt(payer: User, reference: string, r: Receipt): P
       i.status = 'Review';
       dropHold(s, reference);
       // Keep the place only when it is still free. If it is not, the money goes to the wallet when an admin confirms it.
-      const free = await runAction(structuredClone(s), payer.id, i.action, { quote: true, reference }).then(() => false, e => e instanceof Quote);
+      if (i.terms && priceKept(i)) i.terms.locked = true;
+      const copy = structuredClone(s);
+      withAgreedPrice(copy, i);
+      const free = await runAction(copy, payer.id, i.action, { quote: true, reference }).then(() => false, e => e instanceof Quote && Math.abs(e.amount - i.amount) < 0.01);
       const l = s.listings.find(x => x.id === i.listingId);
       if (free && l && ['rent', 'buy', 'stay'].includes(i.action.type)) {
         l.holds = [...(l.holds ?? []), { ref: reference, userId: payer.id, ...(i.action.type === 'stay' ? { from: i.action.checkIn, to: i.action.checkOut, rooms: l.category === 'hotel' ? i.action.count : 1 } : {}) }];

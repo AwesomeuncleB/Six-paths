@@ -22,7 +22,7 @@ export const canOpen = (u: Admin, area: Area) => u.role === 'admin' && (!u.acces
 /** The area that each admin action belongs to. An action that is not here is for the super admin only. */
 const actionArea: Partial<Record<Action['type'], Area | 'any'>> = {
   readNotices: 'any', profilePhoto: 'any', lead: 'any',
-  createListing: 'listings', listingStatus: 'listings', listingPhotos: 'listings', listingActive: 'listings', leadStatus: 'listings',
+  createListing: 'listings', listingStatus: 'listings', listingPhotos: 'listings', listingActive: 'listings', listingPrice: 'listings', leadStatus: 'listings',
   reportRepair: 'repairs', assignRepair: 'repairs', confirmRepair: 'repairs',
   payRepair: 'payouts', confirmReceipt: 'payouts', rejectReceipt: 'payouts', payCommission: 'payouts', userStatus: 'people', suspendUser: 'people', reviewCheck: 'verification',
 };

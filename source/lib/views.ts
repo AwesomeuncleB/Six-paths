@@ -1,6 +1,7 @@
 import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
 import { find, howMany, read, tally, totalOf } from './db';
+import { forVisitors } from './market';
 import { activeUnits } from './plans';
 import { unseal } from './private';
 import type { Category, PaymentIntent, User } from './types';
@@ -34,7 +35,7 @@ export async function dashboardView(u: User) {
       find('leases', { tenant_id: u.id }, { order: ['-ends'], limit: MANY }), find('bookings', mine, newest), find('purchases', mine, newest), find('bills', mine, { order: ['due'], limit: MANY }), find('repairs', { reported_by: u.id }, newest), unfinished);
     const [listings, people] = await read(
       find('listings', { id: unique([leases, bookings, purchases, p].flat().map(x => x.listingId)) }), find('users', { id: unique(repairs.map(r => r.repairerId)) }));
-    return { user, notices: n, payments: p, settings: meta.settings, role: 'tenant' as const, waiting: waiting(open), leases, bookings, purchases, bills, repairs, listings,
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'tenant' as const, waiting: waiting(open), leases, bookings, purchases, bills, repairs, listings: listings.map(forVisitors),
       paid: totalOf(kinds.filter(k => k.by[0] !== 'wallet-topup')), people: people.map(x => ({ id: x.id, name: x.name, phone: x.phone, trade: x.trade ?? '' })) };
   }
   if (u.role === 'agent') {
@@ -49,7 +50,7 @@ export async function dashboardView(u: User) {
       ...leases.map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
       ...sales.map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
     ];
-    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, waiting: waiting(open), used: activeUnits(listings), listings, occupants, commissions, leads,
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, waiting: waiting(open), used: activeUnits(listings), listings: listings.map(l => ({ ...forVisitors(l), priceLog: l.priceLog })), occupants, commissions, leads,
       totals: Object.fromEntries(status.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>>, earned: Object.fromEntries(perListing.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>> };
   }
   if (u.role === 'repairer') {

@@ -137,7 +137,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
 
         <div className="grid gap-6 xl:grid-cols-2">
           <Panel title="Repairs" action={lease && <SmallButton variant="outline" onClick={() => setReport(true)}><Plus className="size-3.5" />Report</SmallButton>}>
-            <RepairList repairs={view.repairs.slice(0, 4)} view={view} onConfirm={id => run({ type: 'confirmRepair', id })} busy={busy} />
+            <RepairList repairs={view.repairs.slice(0, 4)} view={view} onConfirm={id => run({ type: 'confirmRepair', id }, { confirm: { title: 'Is the repair finished?', text: 'Confirm only when the work is done well. The repairer is paid after this.', button: 'Yes, it is finished' } })} busy={busy} />
           </Panel>
           <Panel title="Recent payments" action={<button onClick={() => setTab('payments')} className="text-sm font-medium text-gold-dark hover:underline">See all</button>}>
             <ul className="-my-2 divide-y divide-border">
@@ -174,7 +174,7 @@ export function TenantDashboard({ view }: { view: TenantView }) {
 
       {tab === 'repairs' && (
         <Panel title="Repair requests" description="Report a problem and follow it until it is fixed." action={lease ? <SmallButton onClick={() => setReport(true)}><Plus className="size-3.5" />Report a repair</SmallButton> : undefined}>
-          <RepairList repairs={view.repairs} view={view} onConfirm={id => run({ type: 'confirmRepair', id })} busy={busy} detailed />
+          <RepairList repairs={view.repairs} view={view} onConfirm={id => run({ type: 'confirmRepair', id }, { confirm: { title: 'Is the repair finished?', text: 'Confirm only when the work is done well. The repairer is paid after this.', button: 'Yes, it is finished' } })} busy={busy} detailed />
         </Panel>
       )}
 

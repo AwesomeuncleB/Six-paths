@@ -53,10 +53,10 @@ export function RepairerDashboard({ view }: { view: RepairerView }) {
         <div className="mt-3 flex flex-wrap gap-2">
           {j.status === 'Assigned' && <>
             <SmallButton disabled={busy || pending} onClick={() => setAccepting(j.id)}>Accept and schedule</SmallButton>
-            <SmallButton variant="outline" disabled={busy || pending} onClick={() => run({ type: 'repairStep', id: j.id, to: 'Declined' })}>Decline</SmallButton>
+            <SmallButton variant="outline" disabled={busy || pending} onClick={() => run({ type: 'repairStep', id: j.id, to: 'Declined' }, { confirm: { title: 'Decline this job?', text: 'Six Paths then gives it to another repairer.', button: 'Decline job', danger: true } })}>Decline</SmallButton>
           </>}
           {j.status === 'Accepted' && <SmallButton disabled={busy} onClick={() => run({ type: 'repairStep', id: j.id, to: 'In progress' })}>Start work</SmallButton>}
-          {j.status === 'In progress' && <SmallButton disabled={busy} onClick={() => run({ type: 'repairStep', id: j.id, to: 'Completed' })}>Mark as complete</SmallButton>}
+          {j.status === 'In progress' && <SmallButton disabled={busy} onClick={() => run({ type: 'repairStep', id: j.id, to: 'Completed' }, { confirm: { title: 'Is the work complete?', text: 'The client is asked to confirm it.', button: 'Yes, it is complete' } })}>Mark as complete</SmallButton>}
         </div>
       </li>
     );

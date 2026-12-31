@@ -5,14 +5,14 @@ import { Breadcrumb } from '@/components/site/breadcrumb';
 import { JsonLd } from '@/components/site/json-ld';
 import { BookingPanel } from '@/components/site/booking-panel';
 import { Avatar } from '@/components/site/avatar';
-import { isListed } from '@/lib/market';
+import { forVisitors, isListed } from '@/lib/market';
 import { photosOf } from '@/lib/listing-photos';
 import { EnquiryForm } from '@/components/site/enquiry-form';
 import { ListingCard, StatusPill } from '@/components/site/listing-card';
 import { Gallery } from '@/components/site/gallery';
 import { SaveButton } from '@/components/site/save-button';
 import { Button } from '@/components/ui/button';
-import { categoryOf, flowOf, money } from '@/lib/catalog';
+import { categoryOf, daysBetween, flowOf, money, shortDate } from '@/lib/catalog';
 import { currentUser } from '@/lib/session';
 import { listingData, listingText, seo, shareImage } from '@/lib/seo';
 import { browsePath, listingPath } from '@/lib/urls';
@@ -62,6 +62,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   ].filter(Boolean) as { icon: typeof Bath; label: string }[];
 
   const photos = photosOf(listing);
+  const last = listing.priceLog?.[0];
+  const changed = last && last.price !== listing.price && daysBetween(last.at, new Date().toISOString()) <= 90 ? last : null;
   const book = !mine && listing.status === 'Available';
   const h2 = 'text-xl font-semibold lg:text-2xl';
 
@@ -83,6 +85,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <div className="min-w-0 divide-y divide-line *:py-8 *:first:pt-0">
             <section aria-label="Facts">
               <div className="flex flex-wrap items-center gap-2"><span className="rounded-chip bg-cream-2 px-3 py-1 text-sm font-semibold">{c.label}</span><StatusPill status={listing.status} /></div>
+              {changed && <p className="mt-3 text-sm text-text-muted">The price changed on {shortDate(changed.at)}. It was {money(changed.price)}.</p>}
               <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-3">{facts.map(f => <li key={f.label} className="flex items-center gap-2"><f.icon aria-hidden className="size-5 text-text-muted" strokeWidth={1.5} />{f.label}</li>)}</ul>
             </section>
             <section aria-labelledby="about">
@@ -110,7 +113,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               <div className="mt-4"><EnquiryForm listingId={listing.id} sale={flow === 'sale'} defaults={me ? { name: me.name, email: me.email, phone: me.phone } : undefined} /></div>
             </section>}
           </div>
-          <aside id="pay" aria-label="Price and payment" className="scroll-mt-20 lg:sticky lg:top-20 lg:self-start"><BookingPanel listing={listing} viewer={viewer} mine={mine} /></aside>
+          <aside id="pay" aria-label="Price and payment" className="scroll-mt-20 lg:sticky lg:top-20 lg:self-start"><BookingPanel listing={forVisitors(listing)} viewer={viewer} mine={mine} /></aside>
         </div>
 
         {similar.length > 0 && (

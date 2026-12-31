@@ -84,7 +84,7 @@ export const receiptEmail = (who: string, { label, amount, reference }: Paid) =>
 
 export const planEndsEmail = (plan: string, until: string) => build({
   subject: `Your ${plan} plan ends soon`, preview: 'Renew it to keep your places.', title: `Your ${plan} plan ends on ${new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
-  body: ['Renew it for another month to keep your full commission. If you do not renew, the percentage plan starts on that day. Your listings stay live.'],
+  body: ['Renew it for another month to keep your full commission. If you do not renew, you move to the Free plan. It has room for one active listing, and we turn off the others until you pay for a plan.', 'Current tenants and bookings stay as they are.'],
   button: { label: 'Renew my plan', path: `/signin?next=${encodeURIComponent('/dashboard?tab=plan')}` },
 });
 

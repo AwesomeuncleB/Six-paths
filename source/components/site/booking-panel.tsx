@@ -149,9 +149,9 @@ export function BookingPanel({ listing: l, viewer, mine = null }: { listing: Lis
         <PayDialog
           open={open} onClose={() => setOpen(false)} title={cta} lines={quote.lines} dueNow={quote.dueNow} summary={l.title} wallet={viewer!.wallet}
           onPay={method =>
-            flow === 'rent' ? run({ type: 'rent', listingId: l.id, plan: rentPlan, method }, { quiet: true })
-              : flow === 'sale' ? run({ type: 'buy', listingId: l.id, plan: salePlan, method }, { quiet: true })
-                : run({ type: 'stay', listingId: l.id, checkIn, checkOut, count, mode: hotelMode, method }, { quiet: true })}
+            flow === 'rent' ? run({ type: 'rent', listingId: l.id, plan: rentPlan, method, expect: quote.dueNow }, { quiet: true })
+              : flow === 'sale' ? run({ type: 'buy', listingId: l.id, plan: salePlan, method, expect: quote.dueNow }, { quiet: true })
+                : run({ type: 'stay', listingId: l.id, checkIn, checkOut, count, mode: hotelMode, method, expect: quote.dueNow }, { quiet: true })}
         />
       )}
     </div>

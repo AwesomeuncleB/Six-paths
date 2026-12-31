@@ -2,10 +2,12 @@ import type { Listing, Settings, User } from './types';
 
 /**
  * Listers (agents and property owners) pay Six Paths in one of two ways:
- * - Percentage: no fixed cost and no limit on listings. Six Paths keeps its share of the commission on each deal.
+ * - Free (`percentage`): no fixed cost, and room for one active listing. Six Paths keeps its share of the commission on
+ *   each deal. Everybody starts here.
  * - Monthly: Starter, Growth or Business. The lister pays for a month first, and then has room for a number of active
  *   listings. Six Paths takes no share of deals while the month is paid.
- * When a paid month ends without renewal, the percentage plan applies again. Listings stay live.
+ * When a paid month ends without renewal, the free plan applies again. One listing stays live, and the others are turned
+ * off until the lister pays for a plan (`paused`).
  */
 export type PlanId = 'percentage' | 'monthly';
 export const tierIds = ['tier-1', 'tier-2', 'tier-3'] as const;
@@ -15,10 +17,13 @@ export type Tier = { id: TierId; name: string; price: number; limit: number };
 const defaults: Tier[] = [
   { id: 'tier-1', name: 'Starter', price: 10_000, limit: 10 },
   { id: 'tier-2', name: 'Growth', price: 20_000, limit: 30 },
-  { id: 'tier-3', name: 'Business', price: 40_000, limit: 100 },
+  { id: 'tier-3', name: 'Business', price: 25_000, limit: 100 },
 ];
 /** The tiers, with the prices and limits that the super admin set. */
 export const tiersOf = (s: Pick<Settings, 'tiers'>): Tier[] => defaults.map(t => ({ ...t, ...s.tiers?.find(x => x.id === t.id) }));
+
+/** Active listings without a monthly plan. */
+export const FREE_LISTINGS = 1;
 
 type Counted = Pick<Listing, 'category' | 'rooms' | 'status' | 'off'>;
 /** The places that one listing takes. Each room of a hotel is a unit of its own. */
@@ -45,6 +50,25 @@ export function tierNow(s: Pick<Settings, 'tiers'>, u: Who): Tier | null {
   if (planNow(u) === 'percentage') return null;
   const tiers = tiersOf(s);
   return tiers.find(t => t.id === u.subscription!.tier) ?? tiers[2];
+}
+
+/** The plan that a lister has now, with its room. */
+export const planOf = (s: Pick<Settings, 'tiers'>, u: Who): { name: string; limit: number } => tierNow(s, u) ?? { name: 'Free', limit: FREE_LISTINGS };
+
+/** Turns off the listings that do not fit in the free plan. The oldest one that is on the market stays. Returns how many. */
+export function pauseExtra(listings: Listing[]) {
+  const active = listings.filter(isActive).sort((a, b) => Number(b.status === 'Available') - Number(a.status === 'Available') || a.createdAt.localeCompare(b.createdAt));
+  let room = FREE_LISTINGS, count = 0;
+  for (const l of active) {
+    if (unitsOf(l) <= room) { room -= unitsOf(l); continue; }
+    l.off = true; l.paused = true; count++;
+  }
+  return count;
+}
+/** Turns those listings on again, as many as fit. */
+export function resumePaused(listings: Listing[], limit: number) {
+  let room = limit - activeUnits(listings);
+  for (const l of listings) if (l.paused && unitsOf(l) <= room) { room -= unitsOf(l); l.off = undefined; l.paused = undefined; }
 }
 
 /** The lister's share of a deal, in percent of its value. */

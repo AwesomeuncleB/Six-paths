@@ -6,6 +6,7 @@ import { Bell, ExternalLink, KeyRound, LogOut, Menu, X, type LucideIcon } from '
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Avatar } from '@/components/site/avatar';
 import { Logo } from '@/components/site/logo';
+import { ConfirmHost } from './confirm';
 import { ProfileDialog } from './profile';
 import { money, shortDate } from '@/lib/catalog';
 import { postJson, useAction } from '@/lib/client';
@@ -101,6 +102,7 @@ export function Shell({ user, notices, items, tab, setTab, title, subtitle, acti
         </header>
         <main id="main" className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">{children}</main>
       </div>
+      <ConfirmHost />
       <ProfileDialog user={user} role={role} open={profile} onClose={() => setProfile(false)} />
       <Dialog open={bell} onOpenChange={setBell}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">

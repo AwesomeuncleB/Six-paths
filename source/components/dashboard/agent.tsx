@@ -2,8 +2,9 @@
 import { useState } from 'react';
 import { BadgePercent, Building2, CheckCircle2, Clock, Coins, CreditCard, LayoutGrid, MessageSquare, Plus, ShieldCheck, Power } from 'lucide-react';
 import { VerificationPanel, VerifyBanner } from './verify';
-import { PlanPanel, Room } from './plan';
-import { listerShare, planNow, tierNow, unitsOf } from '@/lib/plans';
+import { PlanPanel, Room, UpgradeDialog } from './plan';
+import { PricePanel } from './price';
+import { listerShare, planNow, planOf, tierNow, unitsOf } from '@/lib/plans';
 import { verificationProgress } from '@/lib/verification';
 import { PhotoPicker } from './photo-picker';
 import { ListingSheet, useListingParam } from './listing-sheet';
@@ -24,6 +25,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
   const { commissionTotal } = view.settings;
   const plan = planNow(view.user);
   const tier = tierNow(view.settings, view.user);
+  const { name: planName, limit } = planOf(view.settings, view.user);
   const agentShare = listerShare(view.settings, plan);
 
   const items: NavItem[] = [
@@ -36,6 +38,8 @@ export function AgentDashboard({ view }: { view: AgentView }) {
   ];
   const [tab, setTab] = useTab(items);
   const [adding, setAdding] = useState(false);
+  const [full, setFull] = useState(false);
+  const addListing = () => (view.used >= limit ? setFull(true) : setAdding(true));
   const [openId, openListing, closeListing] = useListingParam();
   const opened = view.listings.find(l => l.id === openId);
   const occupant = opened && view.occupants.find(o => o.listingId === opened.id);
@@ -53,7 +57,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
     <Shell user={view.user} notices={view.notices} items={items} tab={tab} setTab={setTab}
       title={tab === 'overview' ? `Hello, ${view.user.name.split(' ')[0]}` : items.find(i => i.id === tab)!.label}
       subtitle="Agent / realtor"
-      actions={<SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>}>
+      actions={<SmallButton onClick={addListing}><Plus className="size-3.5" />New listing</SmallButton>}>
 
       {tab === 'overview' && <>
         <VerifyBanner user={view.user} onOpen={() => setTab('verify')} />
@@ -71,8 +75,8 @@ export function AgentDashboard({ view }: { view: AgentView }) {
                 <BadgePercent className="size-8 text-gold-light" />
                 <p><span className="text-2xl font-bold text-gold-light">{agentShare}%</span> of every deal on your listings goes to you. Six Paths keeps {commissionTotal - agentShare}% (total {commissionTotal}%).</p>
               </div>
-              <p>You are on the <strong>{tier ? tier.name : 'percentage'}</strong> plan{tier && <>, paid until <strong>{shortDate(view.user.subscription!.paidUntil)}</strong></>}. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
-              {tier && <Room used={view.used} limit={tier.limit} />}
+              <p>You are on the <strong>{planName}</strong> plan{tier && <>, paid until <strong>{shortDate(view.user.subscription!.paidUntil)}</strong></>}. <button onClick={() => setTab('plan')} className="font-medium text-gold-dark hover:underline">See your plan</button></p>
+              <Room used={view.used} limit={limit} />
               <CommissionBar earned={earned} due={due} pending={pending} />
               <p className="text-muted-foreground">Commission is <strong>due</strong> when a lease or booking is paid, or when a buyer completes their payment plan. Six Paths pays due commission to your bank.</p>
             </div>
@@ -87,7 +91,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       </>}
 
       {tab === 'listings' && (
-        <Panel title="Properties listed under you" description={tier ? `${view.used} of ${tier.limit} places used in your ${tier.name} plan.` : 'New listings go live after Six Paths approves them.'} action={<SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>}>
+        <Panel title="Properties listed under you" description={`${view.used} of ${limit} active listing${limit === 1 ? '' : 's'} used in your ${planName} plan.`} action={<SmallButton onClick={addListing}><Plus className="size-3.5" />New listing</SmallButton>}>
           <Table head={['Property', 'Type', 'Price', 'Status', 'Earned']} rows={listingRows(view.listings)} empty="You have not listed anything yet." />
         </Panel>
       )}
@@ -116,6 +120,7 @@ export function AgentDashboard({ view }: { view: AgentView }) {
       )}
 
       <ListingForm open={adding} onClose={() => setAdding(false)} />
+      <UpgradeDialog view={view} open={full} onClose={() => setFull(false)} onPlans={() => { setFull(false); setTab('plan'); }} onListings={() => { setFull(false); setTab('listings'); }} />
       <ListingSheet listing={opened} onClose={closeListing} facts={opened ? [
         ['Type', categoryOf(opened.category).label],
         ['Enquiries', `${view.leads.filter(x => x.listingId === opened.id && x.status === 'New').length} new, ${view.leads.filter(x => x.listingId === opened.id).length} in total`],
@@ -124,9 +129,10 @@ export function AgentDashboard({ view }: { view: AgentView }) {
         ['Your commission', money(view.earned[opened.id] ?? 0)],
         ['Listed', shortDate(opened.createdAt)],
       ] : []}>
+        {opened && opened.status !== 'Sold' && <PricePanel key={`${opened.id}-${opened.price}`} listing={opened} />}
         {opened && opened.status !== 'Sold' && <div className="mt-5 border-t border-border pt-4">
-          <SmallButton variant={opened.off ? 'gold' : 'outline'} disabled={busy} onClick={() => run({ type: 'listingActive', id: opened.id, active: !!opened.off })}><Power className="size-3.5" />{opened.off ? 'Activate listing' : 'Deactivate listing'}</SmallButton>
-          <p className="mt-2 text-xs text-muted-foreground">{opened.off ? 'This listing is off. Nobody can see it on the site.' : 'This hides the listing from the site. Current tenants and bookings stay as they are.'}{tier && ` It takes ${unitsOf(opened)} place${unitsOf(opened) === 1 ? '' : 's'} in your plan when it is active.`}</p>
+          <SmallButton variant={opened.off ? 'gold' : 'outline'} disabled={busy} onClick={() => run({ type: 'listingActive', id: opened.id, active: !!opened.off }, opened.off ? {} : { confirm: { title: 'Deactivate this listing?', text: `Clients can no longer see ${opened.title}. Current tenants and bookings stay as they are. You can activate it again later.`, button: 'Deactivate listing', danger: true } })}><Power className="size-3.5" />{opened.off ? 'Activate listing' : 'Deactivate listing'}</SmallButton>
+          <p className="mt-2 text-xs text-muted-foreground">{opened.off ? 'This listing is off. Nobody can see it on the site.' : 'This hides the listing from the site. Current tenants and bookings stay as they are.'}{` It takes ${unitsOf(opened)} place${unitsOf(opened) === 1 ? '' : 's'} in your plan when it is active.`}</p>
         </div>}
       </ListingSheet>
       {tab === 'plan' && <><WaitingPayments list={view.waiting} /><PlanPanel view={view} /></>}

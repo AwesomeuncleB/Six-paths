@@ -59,7 +59,7 @@ export function BankPanel({ bank }: { bank: Settings['bank'] }) {
   const [f, setF] = useState(bank ?? { bank: '', name: '', number: '' });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   return (
-    <form className="grid max-w-xl gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); run({ type: 'bankAccount', bank: f.bank, name: f.name, number: f.number.replace(/\s/g, '') }); }}>
+    <form className="grid max-w-xl gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); const number = f.number.replace(/\s/g, ''); run({ type: 'bankAccount', bank: f.bank, name: f.name, number }, { confirm: { title: 'Is this account correct?', text: `${f.bank}\n${f.name}\n${number}\n\nEvery client sends money to this account from now on. Read the number again from your bank app.`, button: 'Yes, use this account', danger: true } }); }}>
       <label className={labelClass}>Bank<input required maxLength={60} className={fieldClass} value={f.bank} onChange={set('bank')} /></label>
       <label className={labelClass}>Account number<input required inputMode="numeric" pattern="\s*(\d\s*){10}" title="10 digits" className={`${fieldClass} tabular`} value={f.number} onChange={set('number')} /></label>
       <label className={`${labelClass} sm:col-span-2`}>Account name<input required maxLength={100} className={fieldClass} value={f.name} onChange={set('name')} /></label>

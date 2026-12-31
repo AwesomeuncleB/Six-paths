@@ -18,7 +18,7 @@ export function TeamPanel({ admins, me }: { admins: PublicUser[]; me: string }) 
   const label = (id: Area) => areas.find(a => a.id === id)!.label;
 
   async function save(f: Form) {
-    const done = await run(f.id ? { type: 'adminAccess', id: f.id, access: f.access } : { type: 'addAdmin', name: f.name, email: f.email, access: f.access });
+    const done = await run(f.id ? { type: 'adminAccess', id: f.id, access: f.access } : { type: 'addAdmin', name: f.name, email: f.email, access: f.access }, { confirm: { title: `Give ${f.id ? f.name : f.email} this access?`, text: `They can open: ${f.access.map(label).join(', ')}.`, button: 'Yes, give access' } });
     if (done) setForm(null);
   }
 
@@ -30,7 +30,7 @@ export function TeamPanel({ admins, me }: { admins: PublicUser[]; me: string }) 
             <span key="n" className="font-medium">{a.name}</span>, a.email, a.access ? a.access.map(label).join(', ') : 'Everything (super admin)', <StatusPill key="s" status={a.status} />,
             a.id === me || !a.access ? null : <span key="b" className="flex gap-1.5">
               <SmallButton variant="outline" disabled={busy} onClick={() => setForm({ id: a.id, name: a.name, email: a.email, access: a.access! })}>Change access</SmallButton>
-              <SmallButton variant="outline" disabled={busy} onClick={() => a.status === 'Active' ? setSuspending(a) : run({ type: 'userStatus', id: a.id, status: 'Active' })}>{a.status === 'Active' ? 'Suspend' : 'Reactivate'}</SmallButton>
+              <SmallButton variant="outline" disabled={busy} onClick={() => a.status === 'Active' ? setSuspending(a) : run({ type: 'userStatus', id: a.id, status: 'Active' }, { confirm: { title: `Reactivate ${a.name}?`, text: 'They can open the admin area again.', button: 'Reactivate' } })}>{a.status === 'Active' ? 'Suspend' : 'Reactivate'}</SmallButton>
             </span>,
           ])} />
       </Panel>

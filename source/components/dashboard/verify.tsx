@@ -140,7 +140,7 @@ export function VerificationQueue() {
             <span key="n"><span className="block font-medium">{u.name}</span><span className="text-xs text-muted-foreground">{roleName(u)}</span></span>,
             checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <span key="f" className="font-mono text-xs">{item.file}</span>, shortDate(item.updatedAt),
             <span key="a" className="flex gap-1.5">
-              <SmallButton disabled={busy} onClick={() => run({ type: 'reviewCheck', userId: u.id, check: c, approve: true })}>Approve</SmallButton>
+              <SmallButton disabled={busy} onClick={() => run({ type: 'reviewCheck', userId: u.id, check: c, approve: true }, { confirm: { title: 'Approve this check?', text: `${u.name}: ${checkDefs[c].label}.\nApprove it only when you have seen the document and it matches this person.`, button: 'Approve check' } })}>Approve</SmallButton>
               <SmallButton variant="outline" disabled={busy} onClick={() => { setNote(''); setRejecting({ userId: u.id, check: c, name: u.name }); }}>Reject</SmallButton>
             </span>,
           ])} />

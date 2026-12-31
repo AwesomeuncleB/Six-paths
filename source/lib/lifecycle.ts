@@ -1,5 +1,5 @@
 import { adminsFor } from './access';
-import { nextStep } from './plans';
+import { nextStep, pauseExtra } from './plans';
 import type { Store, User } from './types';
 
 /** Keeps the last 4 characters of an ID number. */
@@ -26,11 +26,14 @@ export function settle(s: Store, now = new Date().toISOString()) {
     const p = u.subscription;
     if (!p || p.lapseNoted) continue;
     if (p.paidUntil <= now) {
+      // We are still checking their receipt for the next month.
+      if (s.intents.some(i => i.userId === u.id && i.status === 'Review' && i.action.type === 'payPlan')) continue;
       p.lapseNoted = true;
-      say(u.id, 'Your paid month has ended. The percentage plan now applies to new deals, and your listings stay live. You can start a monthly plan again at any time.');
+      const off = pauseExtra(s.listings.filter(l => l.agentId === u.id));
+      say(u.id, `Your paid month has ended, and you are on the Free plan.${off ? ` We turned off ${off} listing${off === 1 ? '' : 's'}. Pay for a plan to turn ${off === 1 ? 'it' : 'them'} on again.` : ''} Current tenants and bookings stay as they are.`);
     } else if (!p.reminded && nextStep(p)! <= now) {
       p.reminded = true;
-      say(u.id, `Your monthly plan ends on ${new Date(p.paidUntil).toLocaleDateString('en-GB')}. Renew it under Plan and billing.`);
+      say(u.id, `Your monthly plan ends on ${new Date(p.paidUntil).toLocaleDateString('en-GB')}. Renew it under Plan and billing to keep all your listings on the site.`);
       ending.push(u);
     }
   }

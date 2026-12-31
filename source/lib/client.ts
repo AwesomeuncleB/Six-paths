@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { Action, ActionResult } from './actions';
+import { askFirst, type Question } from './confirm';
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -13,12 +14,12 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
 
 export const CHANGED = 'sixpaths:changed';
 
-/** Run a server action, toast the outcome and refresh server data. */
+/** Run a server action, ask first when `confirm` is set, toast the outcome and refresh server data. */
 export function useAction() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  async function run(action: Action, opts: { quiet?: boolean } = {}): Promise<ActionResult | null> {
-    if (busy) return null;
+  async function run(action: Action, opts: { quiet?: boolean; confirm?: Question } = {}): Promise<ActionResult | null> {
+    if (busy || (opts.confirm && !(await askFirst(opts.confirm)))) return null;
     setBusy(true);
     try {
       const result = await postJson<ActionResult>('/api/action', action);

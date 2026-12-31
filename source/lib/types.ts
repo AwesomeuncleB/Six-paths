@@ -29,6 +29,10 @@ export type Listing = {
   hidden?: boolean;
   /** True when the lister turned it off. It does not show on the site and takes no place in a plan. */
   off?: boolean;
+  /** True when it was turned off because a paid plan ended. It comes back when the lister pays for a plan. */
+  paused?: boolean;
+  /** Prices from before, newest first. Never sent to visitors. */
+  priceLog?: { price: number; extraFee: number; deposit: number; at: string; by: string }[];
   /** Payments that we are checking. They keep the place for the payer. Stays have dates. */
   holds?: { ref: string; userId: string; from?: string; to?: string; rooms?: number }[];
   /** When the listing went back on the market. Not set means it did not change since it was added. */
@@ -257,6 +261,8 @@ export type PaymentIntent = {
   amount: number;
   label: string;
   listingId: string | null;
+  /** The price that the payer saw. See lib/prices.ts. */
+  terms?: { price: number; extraFee: number; deposit: number; locked?: boolean };
   /** Credited: paid, but the action was no longer possible, so the money went to the wallet. */
   status: 'Pending' | 'Review' | 'Rejected' | 'Done' | 'Credited';
   /** Bank transfers that an admin checks. `receipt` is the ID of the file. */

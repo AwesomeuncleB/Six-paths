@@ -5,7 +5,10 @@ import { useState } from 'react';
 import { Building2, CircleAlert, Eye, EyeOff, Hammer, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MIN_PASSWORD, normalizePhone, safeNext } from '@/lib/account';
+import type { ActionResult } from '@/lib/actions';
+import { money } from '@/lib/catalog';
 import { postJson } from '@/lib/client';
+import { FREE_LISTINGS, type Tier } from '@/lib/plans';
 
 const input = 'focus-ring mt-1 h-11 w-full rounded-input border border-line-input bg-surface px-3 text-base font-normal';
 const label = 'block text-sm font-semibold';
@@ -168,19 +171,32 @@ const roles = [
 
 export const trades = ['Plumbing', 'Electrical', 'Painting & finishing', 'Carpentry', 'General repairs'];
 
-export function SignUpForm() {
+/** What agents and owners can choose. `share` is what Six Paths keeps of a deal without a monthly plan, in percent. */
+export type PlanChoice = { tiers: Tier[]; share: number; total: number };
+
+export function SignUpForm({ plans }: { plans: PlanChoice }) {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get('next'));
   const initialRole = roles.some(r => r.id === params.get('role')) ? (params.get('role') as 'tenant') : 'tenant';
   const [f, setF] = useState({ role: initialRole as string, name: '', email: '', phone: '', password: '', trade: trades[0] });
   const { error, setError, busy, send } = useSubmit();
+  const [plan, setPlan] = useState<'free' | Tier['id']>('free');
+  const [leaving, setLeaving] = useState(false);
+  const lister = f.role === 'agent' || f.role === 'owner';
+  const tier = lister ? plans.tiers.find(t => t.id === plan) : undefined;
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!normalizePhone(f.phone)) return setError('Enter a phone number such as 0803 123 4567.');
-    send('/api/auth/signup', { ...f, trade: f.role === 'repairer' ? f.trade : undefined }, () => { router.push(next); router.refresh(); });
+    send('/api/auth/signup', { ...f, trade: f.role === 'repairer' ? f.trade : undefined }, async () => {
+      if (!tier) { router.push(next); router.refresh(); return; }
+      setLeaving(true);
+      // The account is ready. This opens the payment for the plan. If it cannot open, the plans are in the dashboard.
+      const paying = await postJson<ActionResult>('/api/action', { type: 'payPlan', tier: tier.id, amount: tier.price, method: 'transfer' }).catch(() => null);
+      window.location.assign(paying?.checkoutUrl ?? '/dashboard?tab=plan');
+    });
   }
 
   return (
@@ -210,6 +226,21 @@ export function SignUpForm() {
             <select className={input} name="trade" value={f.trade} onChange={set('trade')}>{trades.map(t => <option key={t}>{t}</option>)}</select>
           </label>
         )}
+        {lister && (
+          <fieldset>
+            <legend className={label}>Your plan</legend>
+            <div className="mt-2 grid gap-2">
+              {[{ id: 'free' as const, title: 'Free', price: money(0), text: `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.share}% of each deal.` },
+                ...plans.tiers.map(t => ({ id: t.id, title: t.name, price: `${money(t.price)} / month`, text: `Up to ${t.limit} active listings. You keep the full ${plans.total}% commission.` }))].map(o => (
+                <label key={o.id} className="flex cursor-pointer items-start gap-3 rounded-card border border-line-input bg-surface p-3 text-sm transition-colors hover:border-text has-checked:border-text has-checked:bg-cream-2 has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark">
+                  <input type="radio" name="plan" className="mt-0.5 size-5 shrink-0 accent-ink outline-none" checked={plan === o.id} onChange={() => { setPlan(o.id); setError(''); }} />
+                  <span className="min-w-0 flex-1"><span className="flex flex-wrap justify-between gap-x-3 font-semibold"><span>{o.title}</span><span className="tabular">{o.price}</span></span><span className="text-text-muted">{o.text}</span></span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-sm text-text-muted">{tier ? 'You pay after you create your account. The plan starts when we confirm the payment. Until then, you are on the Free plan.' : 'Start free. You can choose a plan later, when you want to add more listings.'}</p>
+          </fieldset>
+        )}
         <PasswordField name="Password" autoComplete="new-password" minLength={MIN_PASSWORD} hint={`At least ${MIN_PASSWORD} characters.`} value={f.password} onChange={set('password')} />
         <p className="flex gap-2 rounded-card bg-cream-2 p-3 text-sm"><ShieldCheck aria-hidden className="size-5 shrink-0" strokeWidth={1.5} />{{
           tenant: 'Before you rent or buy, we will verify your email, phone and a government ID.',
@@ -219,7 +250,7 @@ export function SignUpForm() {
         }[f.role as 'tenant']}</p>
         {error && <FormError>{error}</FormError>}
         {/already exists/.test(error) && <Button asChild variant="outline" className="w-full"><Link href={`/signin${next !== '/dashboard' ? `?next=${encodeURIComponent(next)}` : ''}`}>Sign in to my account</Link></Button>}
-        <Button type="submit" className="w-full" loading={!!busy}>Create account</Button>
+        <Button type="submit" className="w-full" loading={!!busy || leaving}>{tier ? 'Create account and pay' : 'Create account'}</Button>
       </form>
     </AuthPage>
   );

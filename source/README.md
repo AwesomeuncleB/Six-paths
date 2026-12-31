@@ -42,7 +42,7 @@ Listing photos are free stock images in `public/photos`, with sources in `../IMA
 
 ## Commission
 
-The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. Agents and property owners choose how they pay Six Paths (`lib/plans.ts`). On the percentage plan, the split above applies. On a monthly plan (Starter, Growth or Business), they pay for a month first, keep the full commission, and have room for a number of active listings. Each hotel room counts as one listing. Sold properties and listings that the lister turned off do not count. The super admin sets the prices and limits under Settings. There is no automatic charge: if a lister does not renew, the percentage plan applies again and the listings stay live.
+The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. Agents and property owners choose how they pay Six Paths (`lib/plans.ts`). On the percentage plan, the split above applies. Everybody starts on the Free plan, with one active listing. To add more, the site asks them to choose a monthly plan. On a monthly plan (Starter, Growth or Business), they pay for a month first, keep the full commission, and have room for a number of active listings. Each hotel room counts as one listing. Sold properties and listings that the lister turned off do not count. When a paid month ends, one listing stays on the site and the others are turned off until the lister pays again. The super admin sets the prices and limits under Settings. There is no automatic charge: if a lister does not renew, the percentage plan applies again and the listings stay live.
 
 The repair fee defaults to 0% while that structure is being decided. All three rates can be changed under Admin → Settings.
 
@@ -104,6 +104,10 @@ A hosted site uses these until Monnify is live (`lib/manual.ts`):
 4. If the place is no longer available at that moment, the money goes to the payer's wallet.
 
 Only the payer and those admins can open a receipt. The first time a hosted site starts with this version, it removes the test payments from before and what came from them. A copy stays in the table `test_backup`.
+
+## Prices
+
+Agents and owners change their own prices at any time, without an approval (`lib/prices.ts`). The listing shows the last price for 90 days. A client who started to pay keeps the price they saw for 3 days, or for good when they send a receipt in that time. Leases, bookings and purchases never change. Buttons that matter ask first (`confirm` in `lib/client.ts`).
 
 ## Development
 

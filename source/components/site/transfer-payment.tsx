@@ -8,7 +8,7 @@ import { money, shortDate } from '@/lib/catalog';
 import { shrinkPhoto } from '@/lib/shrink-photo';
 import type { PaymentIntent, Settings } from '@/lib/types';
 
-type Payment = { reference: string; amount: number; label: string; status: PaymentIntent['status']; message: string; reason: string; sentAt: string | null };
+type Payment = { reference: string; amount: number; label: string; status: PaymentIntent['status']; message: string; reason: string; sentAt: string | null; kept: { until: string; over: boolean } | null };
 
 function Row({ label, value, copy }: { label: string; value: string; copy?: string }) {
   const [copied, setCopied] = useState(false);
@@ -74,6 +74,9 @@ export function TransferPayment({ payment: p, bank, name }: { payment: Payment; 
         <p className="mt-2">Send the money, then upload your receipt. We confirm the payment when we see it in our account.</p>
         {p.status === 'Rejected' && <div role="alert" className="mt-4 flex gap-2 rounded-card border border-error-line bg-error-soft p-4 text-sm text-error"><CircleAlert aria-hidden className="size-5 shrink-0" strokeWidth={1.5} /><span><strong className="block font-semibold">We could not confirm this payment</strong>{p.reason} You can send another receipt below.</span></div>}
         <div className="mt-6">{summary}</div>
+        {p.kept && (p.kept.over
+          ? <p className="mt-3 rounded-card border border-warning-line bg-warning-soft p-3 text-sm text-warning">We kept this price until {shortDate(p.kept.until)}. If you have not paid, go back to the listing and start again. If you have paid, send your receipt here.</p>
+          : <p className="mt-3 text-sm text-text-muted">This price is yours if you send your receipt by {shortDate(p.kept.until)}, even if the price changes. The property is kept for you only after you send the receipt.</p>)}
 
         <h2 className="mt-8 text-xl font-semibold">1. Send the money</h2>
         {bank ? <dl className="mt-3 rounded-card border border-line bg-surface px-4 py-1"><Row label="Bank" value={bank.bank} /><Row label="Account name" value={bank.name} /><Row label="Account number" value={bank.number} copy={bank.number} /></dl> : <p className="mt-3 rounded-card bg-cream-2 p-4">Our bank account is not set. Contact us to pay.</p>}

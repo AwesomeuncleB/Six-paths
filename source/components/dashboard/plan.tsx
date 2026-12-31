@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
-import { Panel, SmallButton, Table } from './ui';
+import { Modal, Panel, SmallButton, Table } from './ui';
 import { PayDialog } from '@/components/site/pay-dialog';
 import { daysBetween, money, shortDate } from '@/lib/catalog';
 import { useAction } from '@/lib/client';
-import { listerShare, offerFor, tierNow, tiersOf, type Tier } from '@/lib/plans';
+import { FREE_LISTINGS, listerShare, offerFor, planOf, tierNow, tiersOf, type Tier } from '@/lib/plans';
 import type { AgentView } from '@/lib/views';
 
 type Bill = { tier: Tier; due: number; credit: number };
@@ -18,6 +18,22 @@ export function Room({ used, limit }: { used: number; limit: number }) {
       <p className="text-sm"><strong className="tabular">{used} of {limit}</strong > active listings used</p>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${used >= limit ? 'bg-danger' : 'bg-gold'}`} style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} /></div>
     </div>
+  );
+}
+
+/** Opens in place of the form for a new listing when the plan is full. */
+export function UpgradeDialog({ view, open, onClose, onPlans, onListings }: { view: AgentView; open: boolean; onClose: () => void; onPlans: () => void; onListings: () => void }) {
+  const plan = planOf(view.settings, view.user), more = tiersOf(view.settings).filter(t => t.limit > plan.limit);
+  return (
+    <Modal open={open} onClose={onClose} title={more.length ? 'Choose a plan to add more' : 'Your plan is full'} description={`You use ${view.used} of ${plan.limit} active listing${plan.limit === 1 ? '' : 's'} in the ${plan.name} plan.`}>
+      {more.length > 0 && <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+        {more.map(t => <li key={t.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm"><span><span className="block font-semibold">{t.name}</span><span className="text-muted-foreground">Up to {t.limit} active listings</span></span><span className="tabular whitespace-nowrap font-semibold">{money(t.price)} <span className="font-normal text-muted-foreground">/ month</span></span></li>)}
+      </ul>}
+      <div className="flex flex-wrap gap-2">
+        {more.length > 0 && <SmallButton onClick={onPlans}>See plans</SmallButton>}
+        <SmallButton variant="outline" onClick={onListings}>Turn off a listing instead</SmallButton>
+      </div>
+    </Modal>
   );
 }
 
@@ -36,11 +52,12 @@ export function PlanPanel({ view }: { view: AgentView }) {
   return (
     <>
       <Panel title="How you pay Six Paths" description="Pay a share of each deal, or a fixed price each month.">
+        {!current && <div className="mb-5 rounded-xl bg-muted p-4"><Room used={used} limit={FREE_LISTINGS} /></div>}
         {current && <div className="mb-5 grid gap-4 rounded-xl bg-muted p-4 sm:grid-cols-2"><p className="text-sm">Your {current.name} plan is paid until <strong>{shortDate(user.subscription!.paidUntil)}</strong>. {Math.max(0, daysBetween(new Date().toISOString(), user.subscription!.paidUntil))} days left.</p><Room used={used} limit={current.limit} /></div>}
         <div className={card(!current)}>
-          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Percentage</h3>{!current && now}</div>
-          <p className="tabular mt-2 text-2xl font-semibold">{settings.commissionTotal - share}% <span className="text-sm font-normal text-muted-foreground">of each deal</span></p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>No monthly cost and no limit on listings.</li><li>You keep {share}% of the deal value.</li><li>You pay only when a deal closes.</li></ul>
+          <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Free</h3>{!current && now}</div>
+          <p className="tabular mt-2 text-2xl font-semibold">{money(0)} <span className="text-sm font-normal text-muted-foreground">/ month</span></p>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>{FREE_LISTINGS} active listing.</li><li>Six Paths keeps {settings.commissionTotal - share}% of each deal, and you keep {share}%.</li><li>You pay only when a deal closes.</li></ul>
         </div>
         <h3 className="mt-6 font-semibold">Monthly plans</h3>
         <p className="text-sm text-muted-foreground">You pay for the month first. You keep the full {settings.commissionTotal}% commission on every deal.</p>
@@ -62,7 +79,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
             );
           })}
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">There is no automatic charge. If you do not renew, the percentage plan starts when your paid month ends. Your listings stay live. </p>
+        <p className="mt-4 text-sm text-muted-foreground">There is no automatic charge. If you do not renew, you move to the Free plan when your paid month ends. One listing stays on the site, and we turn off the others until you pay for a plan. </p>
         <p className="mt-2 text-sm text-muted-foreground">How we count: each active property is one listing, and each hotel room is one listing. Sold properties and listings that you turned off do not count.</p>
       </Panel>
       <Panel title="Subscription payments">

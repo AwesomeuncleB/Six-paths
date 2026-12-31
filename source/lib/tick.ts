@@ -18,7 +18,8 @@ export async function tick() {
     const [leases, users] = await read(find('leases', { status: 'Active', ends: { lt: now } }, { limit: 200 }), find('users', { lapses: { lt: now } }, { limit: 200 }));
     if (leases.length || users.length) {
       const places = leases.map(l => l.listingId);
-      const { ending } = await change(w => w.load(find('leases', { listing_id: places, status: 'Active' }), find('listings', { id: places }), find('users', { id: users.map(u => u.id) }), find('users', { role: 'admin' })), s => settle(s, now));
+      const { ending } = await change(w => w.load(find('leases', { listing_id: places, status: 'Active' }), find('listings', { id: places }), find('users', { id: users.map(u => u.id) }), find('users', { role: 'admin' }),
+        find('listings', { agent_id: users.map(u => u.id), status: { not: 'Sold' } }), find('intents', { user_id: users.map(u => u.id), status: 'Review' })), s => settle(s, now));
       for (const u of ending) await messenger.send({ channel: 'email', to: u.email, ...planEndsEmail(tierNow({}, u)?.name ?? 'monthly', u.subscription!.paidUntil) });
     }
     const before = (days: number) => new Date(at - days * DAY).toISOString();
