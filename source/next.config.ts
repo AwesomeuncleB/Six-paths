@@ -4,10 +4,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // These two stop the dev server from adding its own notes file to the project.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: { agentUpgrade: false, imgOptConcurrency: 1 },
   // Pin the project root so a stray lockfile in a parent folder is not picked up.
   turbopack: { root: process.cwd() },
-  images: { formats: ['image/avif', 'image/webp'], qualities: [60], minimumCacheTTL: 60 * 60 * 24 * 31 },
+  // WebP only: making AVIF photos needs so much memory that it restarted a 512 MB server.
+  images: { formats: ['image/webp'], qualities: [60], minimumCacheTTL: 60 * 60 * 24 * 31 },
   // Put titles and share tags in the first part of the page for every visitor, not only for known crawlers.
   htmlLimitedBots: /.*/,
   async headers() {

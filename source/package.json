@@ -9,7 +9,7 @@
     "dev": "next dev",
     "prebuild": "node scripts/share-images.mjs",
     "build": "next build",
-    "start": "next start",
+    "start": "node --max-old-space-size=256 node_modules/next/dist/bin/next start",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "dev:cf": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
     "build:cf": "bash scripts/build-verified.sh"
