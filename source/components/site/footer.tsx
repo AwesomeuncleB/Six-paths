@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { categories, cities } from '@/lib/catalog';
-import { company, contactRows } from '@/lib/company';
+import { company, contactRows, socialLinks } from '@/lib/company';
 import { payMode } from '@/lib/gateway';
 import { openCounts } from '@/lib/listings';
 import { browsePath, hasCityPage } from '@/lib/urls';
@@ -54,9 +54,15 @@ export async function SiteFooter() {
               {contactRows.map(r => (
                 <div key={r.label}>
                   <dt className="text-sm text-line">{r.label}</dt>
-                  <dd>{r.value ? (r.href ? <a href={r.href} className="focus-ring inline-flex min-h-11 items-center underline-offset-4 hover:underline">{r.value}</a> : r.value) : 'To be added'}</dd>
+                  <dd>{r.links.length ? r.links.map(l => l.href ? <a key={l.text} href={l.href} className="focus-ring flex min-h-11 w-fit items-center rounded-input underline-offset-4 hover:text-white hover:underline">{l.text}</a> : l.text) : 'To be added'}</dd>
                 </div>
               ))}
+              {socialLinks.length > 0 && (
+                <div>
+                  <dt className="text-sm text-line">Follow us</dt>
+                  <dd className="flex flex-wrap gap-x-6">{socialLinks.map(l => <a key={l.name} href={l.href} target="_blank" rel="noreferrer" className="focus-ring flex min-h-11 items-center rounded-input underline-offset-4 hover:text-white hover:underline">{l.name}<span className="sr-only"> (new tab)</span></a>)}</dd>
+                </div>
+              )}
             </dl>
           </section>
         </div>

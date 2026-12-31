@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { categoryOf, money } from './catalog';
-import { company } from './company';
+import { company, dialable, socialLinks } from './company';
 import { coverOf } from './listing-photos';
 import type { Category, Listing, Store } from './types';
 import { listingPath } from './urls';
@@ -95,7 +95,8 @@ export const organization = {
   description: company.tagline,
   url: siteUrl,
   logo: absolute('/icon-512.png'),
-  ...(company.phone && { telephone: company.phone }),
+  telephone: company.phones.map(dialable),
+  ...(socialLinks.length && { sameAs: socialLinks.map(l => l.href) }),
   ...(company.email && { email: company.email }),
   ...(company.address && { address: { '@type': 'PostalAddress', streetAddress: company.address, addressCountry: 'NG' } }),
 };
