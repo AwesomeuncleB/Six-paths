@@ -35,6 +35,6 @@ export function limitVisitor(s: Store, name: string, visitor: string | null, eac
 export async function visitorOf(request: Request) {
   const h = request.headers;
   // Read only the header that the host itself sets. A visitor can fake the others.
-  const ip = process.env.VERCEL ? h.get('x-real-ip') : process.env.NETLIFY ? h.get('x-nf-client-connection-ip') : h.get('x-forwarded-for')?.split(',').at(-1)?.trim();
+  const ip = process.env.VERCEL ? h.get('x-real-ip') : process.env.RENDER ? h.get('cf-connecting-ip') : process.env.NETLIFY ? h.get('x-nf-client-connection-ip') : h.get('x-forwarded-for')?.split(',').at(-1)?.trim();
   return ip ? (await sign(`ip:${ip}`)).slice(0, 16) : null;
 }
