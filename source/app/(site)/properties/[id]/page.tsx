@@ -36,7 +36,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const [me, found] = await Promise.all([currentUser(), listingAt(id)]);
   // Admins and the listing's own agent manage it from their dashboard, not the client page.
   if (found && me && (me.role === 'admin' || found.agentId === me.id)) redirect(`/dashboard?tab=listings&listing=${found.id}`);
-  const listing = found && isListed(found) ? found : null;
+  // A tenant or a buyer can still open their own place when it is off the site.
+  const [own] = found && me && !isListed(found) ? await read(find('leases', { listing_id: found.id, tenant_id: me.id, status: 'Active' }), find('purchases', { listing_id: found.id, user_id: me.id })).then(x => x.flat()) : [];
+  const listing = found && (isListed(found) || own) ? found : null;
   if (!listing) notFound();
   const mineOnly = { listing_id: listing.id, user_id: me?.id ?? '' };
   const [[agent], similar, [lease], [purchase], bills] = await read(

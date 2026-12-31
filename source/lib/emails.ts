@@ -71,6 +71,12 @@ export const inviteEmail = (name: string, access: string[]) => build({
   note: 'If you did not expect this, ignore this email.',
 });
 
+export const planEndsEmail = (plan: string, until: string) => build({
+  subject: `Your ${plan} plan ends soon`, preview: 'Renew it to keep your places.', title: `Your ${plan} plan ends on ${new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
+  body: ['Renew it for another month to keep your full commission. If you do not renew, the percentage plan starts on that day. Your listings stay live.'],
+  button: { label: 'Renew my plan', path: `/signin?next=${encodeURIComponent('/dashboard?tab=plan')}` },
+});
+
 /** The admin's own note stays inside the dashboard. The person gets the reason only. */
 export const statusEmail = (kind: 'approved' | 'open' | 'suspended', reason = '') => build({
   approved: { subject: 'Your Six Paths account is approved', preview: 'You can start now.', title: 'Your account is approved', body: ['You can now use your Six Paths dashboard.'], button: { label: 'Open my dashboard', path: '/dashboard' } },

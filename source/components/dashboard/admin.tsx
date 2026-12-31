@@ -11,6 +11,7 @@ import { PeoplePanel } from './people';
 import { TeamPanel } from './team';
 import { VerificationQueue } from './verify';
 import { canOpen, type Area } from '@/lib/access';
+import { tiersOf } from '@/lib/plans';
 import { StatusPill } from '@/components/site/listing-card';
 import { categories, categoryOf, compactMoney, daysBetween, flowOf, money, shortDate } from '@/lib/catalog';
 import type { AdminListing } from '@/lib/admin-lists';
@@ -39,7 +40,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
   const [tab, setTab] = useTab(items);
   const [adding, setAdding] = useState(false);
   const [assign, setAssign] = useState<{ id: string; repairerId: string; cost: number } | null>(null);
-  const [settings, setSettings] = useState(view.settings);
+  const [settings, setSettings] = useState({ ...view.settings, tiers: tiersOf(view.settings) });
 
   const assignRepair = (r: Repair) => setAssign({ id: r.id, repairerId: view.repairers.find(x => x.trade === r.category)?.id ?? view.repairers[0]?.id ?? '', cost: r.cost || (r.category === 'Electrical' ? 18000 : 15000) });
 
@@ -87,7 +88,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
             <SmallButton key="a" disabled={busy} onClick={() => run({ type: 'listingStatus', id: l.id, status: 'Available' })}><ShieldCheck className="size-3.5" />Approve</SmallButton>]} />
         <PagedPanel kind="listings" title="All listings" search="Title, area, city or description" action={<SmallButton onClick={() => setAdding(true)}><Plus className="size-3.5" />New listing</SmallButton>} head={['Property', 'Type', 'Listed by', 'Price', 'Status']} empty="No listings."
           row={(l, p) => [
-            <button key="t" onClick={() => openListing(l.id)} className="text-left font-medium hover:underline">{l.title}</button>, categoryOf(l.category).label, <span key="b">{p.people[l.agentId ?? ''] ?? 'Six Paths'}{l.hidden && <span className="block text-xs text-red-700">Hidden: lister suspended</span>}</span>,
+            <button key="t" onClick={() => openListing(l.id)} className="text-left font-medium hover:underline">{l.title}</button>, categoryOf(l.category).label, <span key="b">{p.people[l.agentId ?? ''] ?? 'Six Paths'}{(l.hidden || l.off) && <span className="block text-xs text-red-700">{l.hidden ? 'Hidden: lister suspended' : 'Turned off'}</span>}</span>,
             <span key="p" className="tabular">{money(l.price)}</span>,
             <select key="s" aria-label={`Status of ${l.title}`} disabled={busy} value={l.status} onChange={e => run({ type: 'listingStatus', id: l.id, status: e.target.value as 'Available' })} className="h-8 rounded-lg border border-input bg-card px-2 text-xs">
               {['Available', 'Occupied', 'Reserved', 'Sold', 'Under maintenance'].map(s => <option key={s}>{s}</option>)}
@@ -121,14 +122,28 @@ export function AdminDashboard({ view }: { view: AdminView }) {
 
       {tab === 'settings' && (
         <Panel title="Commission and fees" description="Changes apply to new deals only.">
-          <form className="grid max-w-xl gap-4 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); run({ type: 'settings', ...settings }); }}>
+          <form className="grid max-w-xl gap-4 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); run({ type: 'settings', commissionTotal: settings.commissionTotal, agentShare: settings.agentShare, repairFee: settings.repairFee, tiers: settings.tiers.map(t => ({ id: t.id, price: t.price, limit: t.limit })) }); }}>
             <label className={labelClass}>Total commission (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.commissionTotal} onChange={e => setSettings({ ...settings, commissionTotal: Number(e.target.value) })} /></label>
             <label className={labelClass}>Agent&apos;s share (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.agentShare} onChange={e => setSettings({ ...settings, agentShare: Number(e.target.value) })} /></label>
             <label className={labelClass}>Repair fee (%)<input type="number" min={0} max={100} step={0.5} className={fieldClass} value={settings.repairFee} onChange={e => setSettings({ ...settings, repairFee: Number(e.target.value) })} /></label>
-            <label className={`${labelClass} sm:col-span-3`}>Monthly subscription for listers (₦)<input type="number" min={0} step="any" className={fieldClass} value={settings.subscriptionFee || ''} placeholder="Not set" onChange={e => setSettings({ ...settings, subscriptionFee: Number(e.target.value) })} /></label>
+            <fieldset className="sm:col-span-3">
+              <legend className={labelClass}>Monthly plans for agents and owners</legend>
+              <div className="mt-1 divide-y divide-border rounded-xl border border-border bg-card">
+                {settings.tiers.map((t, i) => {
+                  const set = (k: 'price' | 'limit', v: string) => setSettings({ ...settings, tiers: settings.tiers.map((x, n) => (n === i ? { ...x, [k]: Number(v) } : x)) });
+                  return (
+                    <div key={t.id} className="grid grid-cols-[5rem_1fr_1fr] items-end gap-3 p-3">
+                      <span className="pb-2.5 text-sm font-medium">{t.name}</span>
+                      <label className={labelClass}>Price a month (₦)<input required type="number" min={1000} step={1} className={fieldClass} value={t.price || ''} onChange={e => set('price', e.target.value)} /></label>
+                      <label className={labelClass}>Active listings<input required type="number" min={1} step={1} className={fieldClass} value={t.limit || ''} onChange={e => set('limit', e.target.value)} /></label>
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
             <div className="rounded-xl bg-muted p-4 text-sm sm:col-span-3">
-              <p><strong>Monthly plan:</strong> {settings.subscriptionFee ? `listers pay ${money(settings.subscriptionFee)} a month and keep the full ${settings.commissionTotal}%.` : 'closed. Enter a price to open it.'}</p>
-              <p><strong>Percentage plan:</strong> agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
+              <p><strong>Monthly plans:</strong> listers pay a fixed price and keep the full {settings.commissionTotal}%. A new price applies to the next payment.</p>
+              <p><strong>Percentage plan:</strong> no monthly price and no limit on listings. Agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
               <p><strong>Deals Six Paths handles directly:</strong> Six Paths gets {settings.commissionTotal}%.</p>
               <p><strong>Repairs:</strong> Six Paths keeps {settings.repairFee}% of each job fee (structure still to be decided).</p>
             </div>

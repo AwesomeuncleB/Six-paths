@@ -1,5 +1,6 @@
 import type { Area } from './access';
 import type { Action } from './actions';
+import type { TierId } from './plans';
 
 export type Role = 'tenant' | 'agent' | 'repairer' | 'admin';
 
@@ -26,6 +27,8 @@ export type Listing = {
   image: string;
   /** True while the person who listed it is suspended. */
   hidden?: boolean;
+  /** True when the lister turned it off. It does not show on the site and takes no place in a plan. */
+  off?: boolean;
   /** When the listing went back on the market. Not set means it did not change since it was added. */
   changedAt?: string;
   /** IDs of uploaded photos, main photo first. */
@@ -62,7 +65,7 @@ export type User = {
   lister?: 'agent' | 'owner';
   verification?: Verification;
   /** Agents and owners only: set once they have paid for a month. See lib/plans.ts. */
-  subscription?: { paidUntil: string; lapseNoted?: boolean };
+  subscription?: { paidUntil: string; tier?: TierId; price?: number; reminded?: boolean; lapseNoted?: boolean };
   /** Repairers only. */
   trade?: string;
   rating?: number;
@@ -236,8 +239,8 @@ export type Settings = {
   agentShare: number;
   /** Six Paths' fee on repair jobs, in percent. Structure still to be decided. */
   repairFee: number;
-  /** Monthly price for listers who choose the subscription, in Naira. Not set or 0: the plan is closed. */
-  subscriptionFee?: number;
+  /** Monthly tiers for listers: price in Naira, and how many listings fit. Not set means the prices in lib/plans.ts. */
+  tiers?: { id: TierId; price: number; limit: number }[];
 };
 
 /** A payment sent to Monnify. The action runs only after Monnify confirms the money. */

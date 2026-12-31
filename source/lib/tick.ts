@@ -1,5 +1,8 @@
 import { find, prune, read } from './db';
+import { planEndsEmail } from './emails';
 import { settle } from './lifecycle';
+import { messenger } from './messenger';
+import { tierNow } from './plans';
 import { change } from './store';
 
 const DAY = 86400000;
@@ -15,7 +18,8 @@ export async function tick() {
     const [leases, users] = await read(find('leases', { status: 'Active', ends: { lt: now } }, { limit: 200 }), find('users', { lapses: { lt: now } }, { limit: 200 }));
     if (leases.length || users.length) {
       const places = leases.map(l => l.listingId);
-      await change(w => w.load(find('leases', { listing_id: places, status: 'Active' }), find('listings', { id: places }), find('users', { id: users.map(u => u.id) }), find('users', { role: 'admin' })), s => settle(s, now));
+      const { ending } = await change(w => w.load(find('leases', { listing_id: places, status: 'Active' }), find('listings', { id: places }), find('users', { id: users.map(u => u.id) }), find('users', { role: 'admin' })), s => settle(s, now));
+      for (const u of ending) await messenger.send({ channel: 'email', to: u.email, ...planEndsEmail(tierNow({}, u)?.name ?? 'monthly', u.subscription!.paidUntil) });
     }
     const before = (days: number) => new Date(at - days * DAY).toISOString();
     await Promise.all([prune('limits', { last: { lt: at - 3600_000 } }), prune('intents', { created: { lt: before(30) } }), prune('notices', { created: { lt: before(180) } })]);

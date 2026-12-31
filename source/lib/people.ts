@@ -1,6 +1,6 @@
 import { publicUser } from './auth';
 import { read, tally, type Group } from './db';
-import { planNow } from './plans';
+import { planNow, tierNow } from './plans';
 import type { CheckId, CheckStatus, Role, User } from './types';
 import { checkStatus, requiredChecks, verificationProgress } from './verification';
 
@@ -9,7 +9,7 @@ export type PeopleQuery = { q: string; role: 'all' | 'tenant' | 'agent' | 'owner
 
 export type Person = {
   id: string; name: string; email: string; phone: string; role: Role; lister?: User['lister']; trade?: string; photo?: string;
-  status: User['status']; createdAt: string; suspension?: User['suspension']; monthlyUntil: string | null;
+  status: User['status']; createdAt: string; suspension?: User['suspension']; monthlyUntil: string | null; tier: string | null;
   /** Status only. The documents themselves are under Verification. */
   checks: { id: CheckId; status: CheckStatus }[]; done: number;
   /** What a suspension would affect. */
@@ -37,7 +37,7 @@ export async function toPeople(users: User[]): Promise<Person[]> {
     const p = publicUser(u);
     return {
       id: p.id, name: p.name, email: p.email, phone: p.phone, role: p.role, lister: p.lister, trade: p.trade, photo: p.photo, status: p.status, createdAt: p.createdAt, suspension: p.suspension,
-      monthlyUntil: planNow(u) === 'monthly' ? u.subscription!.paidUntil : null,
+      monthlyUntil: planNow(u) === 'monthly' ? u.subscription!.paidUntil : null, tier: tierNow({}, u)?.name ?? null,
       checks: requiredChecks(u).map(id => ({ id, status: checkStatus(u.verification, id) })), done: verificationProgress(u).done,
       open: { listings: of(listings, u.id), leases: of(leases, u.id), jobs: of(jobs, u.id), wallet: u.wallet },
     };

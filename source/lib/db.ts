@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { demoData, removeDemo } from './demo';
 import { mask } from './lifecycle';
+import { nextStep } from './plans';
 import { makeSeed } from './seed';
 import type { Activity, Bill, Booking, Commission, Lead, Lease, Limit, Listing, Notice, Payment, PaymentIntent, Purchase, Repair, Settings, Store, User } from './types';
 import { isVerified } from './verification';
@@ -32,13 +33,14 @@ const defs: { [K in Table]: Def<Rows[K]> } = {
     cols: {
       email: u => u.email.toLowerCase(), role: u => u.role, lister: u => (u.role === 'agent' ? u.lister ?? 'agent' : null), status: u => u.status, created: u => u.createdAt, photo: u => u.photo ?? null,
       verified: u => Number(isVerified(u)), review: u => Number(Object.values(u.verification ?? {}).some(c => c?.status === 'Submitted')),
-      lapses: u => (u.subscription && !u.subscription.lapseNoted ? u.subscription.paidUntil : null), words: u => `${u.name} ${u.email} ${digits(u.phone)}`.toLowerCase(),
+      // The next moment that something happens to a paid month: a reminder, and then its end.
+      lapses: u => nextStep(u.subscription), words: u => `${u.name} ${u.email} ${digits(u.phone)}`.toLowerCase(),
     },
   },
   listings: {
     key: id, index: ['status, hidden, category, city', 'status, hidden, featured, created', 'agent_id, created', 'created'],
     cols: {
-      category: l => l.category, city: l => l.city, status: l => l.status, hidden: l => Number(!!l.hidden), price: l => l.price, beds: l => l.beds, featured: l => Number(l.featured), created: l => l.createdAt,
+      category: l => l.category, city: l => l.city, status: l => l.status, hidden: l => Number(!!l.hidden || !!l.off), price: l => l.price, beds: l => l.beds, featured: l => Number(l.featured), created: l => l.createdAt,
       agent_id: l => l.agentId, photos: l => (l.photos ?? []).join(' '), words: l => [l.title, l.area, l.city, l.address, l.description, ...l.amenities].join(' ').toLowerCase(),
     },
   },

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DAY, categories, flowOf, money, rentPlans, rentQuote, saleQuote, salePlans, stayQuote } from './catalog';
 import { newReference, payMode } from './gateway';
-import { canPayMonth, listerShare, planNow } from './plans';
+import { activeUnits, listerShare, offerFor, planNow, tierIds, tierNow, tiersOf, unitsOf } from './plans';
 import { hashCode, messenger, newCode, type Message } from './messenger';
 import { inviteEmail, statusEmail, verifyEmail } from './emails';
 import { adminMay, adminsFor, areaIds, areas, isSuper, suspendReasons, type Area } from './access';
@@ -50,6 +50,7 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('confirmRepair'), id }),
   z.object({ type: z.literal('assignRepair'), id, repairerId: id, cost: z.number().min(0).max(1e9) }),
   z.object({ type: z.literal('createListing'), listing: listingInput }),
+  z.object({ type: z.literal('listingActive'), id, active: z.boolean() }),
   z.object({ type: z.literal('listingPhotos'), id, photos: photos.unwrap() }),
   z.object({ type: z.literal('profilePhoto'), photo: z.string().regex(photoId).nullable() }),
   z.object({ type: z.literal('listingStatus'), id, status: z.enum(['Available', 'Occupied', 'Reserved', 'Sold', 'Under maintenance']) }),
@@ -64,8 +65,8 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('confirmCode'), check: z.enum(['email', 'phone']), code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
   z.object({ type: z.literal('submitCheck'), check: z.enum(['id', 'address', 'company', 'authority', 'ownership']), details: text(300), file: text(200) }),
   z.object({ type: z.literal('reviewCheck'), userId: id, check: z.enum(['email', 'phone', 'id', 'address', 'company', 'authority', 'ownership']), approve: z.boolean(), note: z.string().trim().max(300).optional() }),
-  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), subscriptionFee: z.number().min(0).max(50_000_000).optional() }),
-  z.object({ type: z.literal('payPlan'), amount: z.number().positive(), method: method.exclude(['wallet']) }),
+  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
+  z.object({ type: z.literal('payPlan'), tier: z.enum(tierIds), amount: z.number().int().positive(), method: method.exclude(['wallet']) }),
 ]);
 
 export type Action = z.infer<typeof actionSchema>;
@@ -76,6 +77,16 @@ function fail(m: string): never {
   throw new AppError(m);
 }
 const areaLabel = (id: Area) => areas.find(x => x.id === id)!.label;
+const activeOf = (s: Store, userId: string) => activeUnits(s.listings.filter(l => l.agentId === userId));
+/** Stops when a person on a monthly plan has no room for this many more units. The percentage plan has no limit. */
+function needRoom(s: Store, lister: User | null | undefined, units: number, mine: boolean) {
+  const tier = lister && tierNow(s.settings, lister);
+  if (!tier) return;
+  const left = Math.max(0, tier.limit - activeOf(s, lister.id));
+  if (units <= left) return;
+  const more = tiersOf(s.settings).find(t => t.limit >= activeOf(s, lister.id) + units);
+  fail(`This needs ${units} place${units === 1 ? '' : 's'}, and ${mine ? 'your' : `the ${lister.name}`} ${tier.name} plan has ${left} left. ${mine ? `Turn off another listing${more ? `, or move to ${more.name} under Plan and billing` : ''}.` : 'Ask them to turn off a listing or change plan.'}`);
+}
 const uid = () => crypto.randomUUID().slice(0, 12);
 const nowIso = () => new Date().toISOString();
 const addMonths = (iso: string, months: number) => { const d = new Date(iso); d.setMonth(d.getMonth() + months); return d.toISOString(); };
@@ -165,7 +176,7 @@ export async function runAction(s: Store, userId: string | null, a: Action, pay?
   if (user?.role !== 'admin' || result.failed || a.type === 'readNotices') return result;
   const about = 'id' in a ? s.listings.find(l => l.id === a.id)?.title ?? s.leads.find(l => l.id === a.id)?.name : a.type === 'createListing' ? s.listings[0].title : undefined;
   const more = a.type === 'payCommission' || a.type === 'payRepair' ? `${s.payments[0].label}, ${money(s.payments[0].amount)}.`
-    : a.type === 'settings' ? `Commission ${a.commissionTotal}%, agent ${a.agentShare}%, repairs ${a.repairFee}%, monthly ${money(s.settings.subscriptionFee ?? 0)}.` : '';
+    : a.type === 'settings' ? `Commission ${a.commissionTotal}%, agent ${a.agentShare}%, repairs ${a.repairFee}%, ${tiersOf(s.settings).map(t => `${t.name} ${money(t.price)} for ${t.limit} listings`).join(', ')}.` : '';
   recordActivity(s, user, `${about ? `${about}: ` : ''}${result.message} ${more}`.trim());
   return result;
 }
@@ -451,6 +462,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (input.category === 'hotel' && !input.rooms) fail('Enter how many rooms of this type you have.');
       const lister = u.role === 'admin' && input.agentId ? s.users.find(x => x.id === input.agentId && x.role === 'agent') : null;
       if (u.role === 'admin' && input.agentId && lister?.status !== 'Active') fail('Choose an active agent.');
+      needRoom(s, u.role === 'agent' ? u : lister, unitsOf(input as Listing), u.role === 'agent');
       const l: Listing = {
         ...input, category: input.category as Listing['category'], id: uid(),
         image: '',
@@ -460,6 +472,17 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       s.listings.unshift(l);
       if (u.role === 'agent') notifyAdmins(s, 'listings', `${u.name} submitted "${l.title}" for approval.`);
       return { message: u.role === 'agent' ? 'Submitted. Six Paths will review it shortly.' : 'Listing published.' };
+    }
+    case 'listingActive': {
+      const u = need(user, 'agent', 'admin');
+      const l = getListing(s, a.id);
+      if (u.role === 'agent' && l.agentId !== u.id) fail('Listing not found.');
+      if (l.status === 'Sold') fail('This property is sold.');
+      if (a.active === !l.off) return { message: a.active ? 'This listing is already active.' : 'This listing is already off.' };
+      if (a.active) needRoom(s, s.users.find(x => x.id === l.agentId), unitsOf(l), u.role === 'agent');
+      l.off = a.active ? undefined : true;
+      if (u.role === 'admin' && l.agentId) notify(s, l.agentId, `Six Paths turned "${l.title}" ${a.active ? 'on' : 'off'}.`);
+      return { message: a.active ? `${l.title} is active again.` : `${l.title} is off. It no longer shows on the site or takes a place in your plan.` };
     }
     case 'listingPhotos': {
       const u = need(user, 'agent', 'admin');
@@ -482,6 +505,8 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       const wasPending = l.status === 'Pending approval';
       const lister = l.agentId ? s.users.find(x => x.id === l.agentId) : null;
       if (wasPending && a.status === 'Available' && lister && !isVerified(lister)) fail(`${lister.name} has not finished verification, so this listing cannot go live yet.`);
+      // A sale that fell through takes its place in the plan again.
+      if (l.status === 'Sold' && a.status !== 'Sold' && !l.off) needRoom(s, lister, unitsOf(l), false);
       l.status = a.status;
       if (wasPending && l.agentId) notify(s, l.agentId, `"${l.title}" is approved and now live.`);
       return { message: `Listing marked ${a.status.toLowerCase()}.` };
@@ -535,24 +560,27 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
     }
     case 'payPlan': {
       const u = need(user, 'agent');
-      const fee = s.settings.subscriptionFee ?? 0;
-      if (!fee) fail('The monthly plan is not open yet.');
-      if (a.amount !== fee) fail('The price has changed. Refresh the page and try again.');
-      if (!canPayMonth(u)) fail('This month is already paid.');
+      const tier = tiersOf(s.settings).find(t => t.id === a.tier)!;
+      const offer = offerFor(s.settings, u, tier, activeOf(s, u.id));
+      if (offer.kind === 'no') fail(offer.reason);
+      // The unused days get fewer at midnight, so a price from a moment ago can differ by one day.
+      const oneDay = Math.ceil((u.subscription?.price ?? 0) / 30);
+      if (Math.abs(a.amount - offer.due) > (offer.credit ? oneDay : 0)) fail('The price has changed. Refresh the page and try again.');
       const now = nowIso();
-      const from = planNow(u, now) === 'monthly' ? u.subscription!.paidUntil : now;
-      const paidUntil = addMonths(from, 1);
-      const reference = await charge(pay, s, u, fee, a.method, 'subscription', 'Monthly subscription', null);
-      u.subscription = { paidUntil };
+      const paidUntil = addMonths(offer.kind === 'renew' ? u.subscription!.paidUntil : now, 1);
+      const reference = await charge(pay, s, u, a.amount, a.method, 'subscription', `${tier.name} plan, one month`, null);
+      u.subscription = { paidUntil, tier: tier.id, price: tier.price };
       const day = new Date(paidUntil).toLocaleDateString('en-GB');
-      notify(s, u.id, `Your monthly plan is paid until ${day}.`);
-      notifyAdmins(s, 'payouts', `${u.name} paid ${money(fee)} for the monthly plan.`);
-      return { message: `Your monthly plan is paid until ${day}.`, reference };
+      notify(s, u.id, `Your ${tier.name} plan is paid until ${day}. It has room for ${tier.limit} active listings.`);
+      notifyAdmins(s, 'payouts', `${u.name} paid ${money(a.amount)} for the ${tier.name} plan.`);
+      return { message: `Your ${tier.name} plan is paid until ${day}. You now have room for ${tier.limit} active listings.`, reference };
     }
     case 'settings': {
       need(user, 'admin');
       if (a.agentShare > a.commissionTotal) fail("The agent's share cannot be more than the total commission.");
-      s.settings = { commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, subscriptionFee: a.subscriptionFee ?? s.settings.subscriptionFee };
+      const byId = tierIds.map(t => a.tiers.find(x => x.id === t) ?? fail('Enter a price and a limit for each plan.'));
+      if (byId.some((t, i) => i && (t.price <= byId[i - 1].price || t.limit <= byId[i - 1].limit))) fail('Each plan must cost more and hold more listings than the one before it.');
+      s.settings = { commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, tiers: byId };
       return { message: 'Settings saved. They apply to new deals.' };
     }
   }

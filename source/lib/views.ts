@@ -1,6 +1,7 @@
 import { canOpen, isSuper, type Area } from './access';
 import { publicUser } from './auth';
 import { find, howMany, read, tally, totalOf } from './db';
+import { activeUnits } from './plans';
 import { unseal } from './private';
 import type { Category, User } from './types';
 
@@ -43,7 +44,7 @@ export async function dashboardView(u: User) {
       ...leases.map(x => ({ listingId: x.listingId, name: nameOf(x.tenantId), until: x.end as string | null })),
       ...sales.map(x => ({ listingId: x.listingId, name: nameOf(x.userId), until: null as string | null })),
     ];
-    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, listings, occupants, commissions, leads,
+    return { user, notices: n, payments: p, settings: meta.settings, role: 'agent' as const, used: activeUnits(listings), listings, occupants, commissions, leads,
       totals: Object.fromEntries(status.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>>, earned: Object.fromEntries(perListing.map(x => [x.by[0], x.sum])) as Partial<Record<string, number>> };
   }
   if (u.role === 'repairer') {

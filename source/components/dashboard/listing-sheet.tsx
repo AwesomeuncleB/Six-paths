@@ -55,7 +55,7 @@ export function ListingSheet({ listing: l, onClose, facts, children }: {
         </>}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="font-display tabular text-2xl">{money(l.price)}<span className="ml-1 text-sm font-normal text-muted-foreground">{c.unit}</span></p>
-          <StatusPill status={l.status} />
+          <StatusPill status={l.off ? 'Off' : l.status} />
         </div>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="size-4" />{l.address}, {l.city}</p>
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 text-sm">

@@ -42,7 +42,7 @@ Listing photos are free stock images in `public/photos`, with sources in `../IMA
 
 ## Commission
 
-The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. Agents and property owners choose how they pay Six Paths (`lib/plans.ts`). On the percentage plan, the split above applies. On the monthly plan, they pay a fixed fee and keep the full commission. An admin sets the monthly price under Settings. Until then, the monthly plan is closed. There is no automatic charge: if a lister does not renew, the percentage plan applies again and the listings stay live.
+The default commission is 10% of deal value. On listings under an agent, the agent gets 8% and Six Paths gets 2%. On listings Six Paths handles directly, Six Paths gets the full 10%. Agents and property owners choose how they pay Six Paths (`lib/plans.ts`). On the percentage plan, the split above applies. On a monthly plan (Starter, Growth or Business), they pay for a month first, keep the full commission, and have room for a number of active listings. Each hotel room counts as one listing. Sold properties and listings that the lister turned off do not count. The super admin sets the prices and limits under Settings. There is no automatic charge: if a lister does not renew, the percentage plan applies again and the listings stay live.
 
 The repair fee defaults to 0% while that structure is being decided. All three rates can be changed under Admin → Settings.
 

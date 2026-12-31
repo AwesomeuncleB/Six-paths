@@ -1,6 +1,7 @@
 import type { Action } from './actions';
 import { find, type Query, type Table } from './db';
 import { limitsNamed } from './limit';
+import { planNow } from './plans';
 import type { Work } from './store';
 
 const byId = <K extends Table>(table: K, ...ids: (string | null | false | undefined)[]) => find(table, { id: ids.filter(x => !!x) as string[] });
@@ -14,7 +15,7 @@ function target(a: Action): Query | null {
     case 'payBill': return byId('bills', a.billId);
     case 'assignRepair': case 'repairStep': case 'confirmRepair': case 'payRepair': return byId('repairs', a.id);
     case 'payCommission': return byId('commissions', a.id);
-    case 'listingStatus': case 'listingPhotos': return byId('listings', a.id);
+    case 'listingStatus': case 'listingPhotos': case 'listingActive': return byId('listings', a.id);
     case 'leadStatus': return byId('leads', a.id);
     default: return null;
   }
@@ -53,4 +54,11 @@ export async function loadFor(w: Work, userId: string | null, a: Action, ...extr
   );
   const lister = s.listings[0]?.agentId;
   if (lister && !s.users.some(u => u.id === lister)) await w.load(byId('users', lister));
+  // A monthly plan limits active listings, so these actions need to count them. The lock stops two actions at the same
+  // moment from both taking the last place.
+  const owner = a.type === 'payPlan' ? userId : a.type === 'createListing' ? (s.users.find(u => u.id === userId)?.role === 'agent' ? userId : a.listing.agentId) : a.type === 'listingActive' || a.type === 'listingStatus' ? lister : null;
+  if (owner && (a.type === 'payPlan' || planNow(s.users.find(u => u.id === owner)) === 'monthly')) {
+    w.lock('users', owner);
+    await w.load(find('listings', { agent_id: owner, status: { not: 'Sold' } }));
+  }
 }
