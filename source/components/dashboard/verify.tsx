@@ -109,14 +109,17 @@ function DocumentForm({ check, onClose }: { check: CheckId; onClose: () => void 
       <form className="space-y-4" onSubmit={async e => {
         e.preventDefault();
         if (!file || tooBig) return;
-        if (await run({ type: 'submitCheck', check: check as 'id', details, file: file.name })) onClose();
+        const body = new FormData(); body.set('file', file); body.set('check', check);
+        const uploaded = await fetch('/api/verification-documents', { method: 'POST', body });
+        const result = await uploaded.json().catch(() => ({})) as { id?: string; name?: string; error?: string };
+        if (!uploaded.ok || !result.id) { window.alert(result.error || 'We could not upload your document. Please try again.'); return; }
+        if (await run({ type: 'submitCheck', check: check as 'id', details, file: result.id })) onClose();
       }}>
         <label className={labelClass}>{def.field}<input required maxLength={300} value={details} onChange={e => setDetails(e.target.value)} className={fieldClass} /></label>
-        <label className={labelClass}>Document (photo or PDF, up to 10 MB)
-          <input required type="file" accept="image/*,application/pdf" onChange={e => setFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" />
+        <label className={labelClass}>Document (JPG or PDF, up to 10 MB)
+          <input required type="file" accept="image/jpeg,application/pdf" onChange={e => setFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-ink file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" />
         </label>
         {tooBig && <p role="alert" className="text-sm text-red-700">That file is larger than 10 MB.</p>}
-        <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">Test mode: the file name is recorded for review. Connect file storage to keep the documents themselves.</p>
         <SmallButton disabled={busy || !file || tooBig}><ShieldCheck className="size-3.5" />Send for review</SmallButton>
       </form>
     </Modal>
@@ -133,12 +136,11 @@ export function VerificationQueue() {
   const roleName = (u: PublicUser) => u.role === 'tenant' ? 'Client' : u.role === 'repairer' ? 'Repairer' : u.lister === 'owner' ? 'Owner' : 'Agent';
   return (
     <>
-      <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Document storage is not connected yet, so only file names are saved. Ask the person to show you the document before you approve it.</p>
       <Panel title="Waiting for review" description={queue.length ? `${queue.length} document${queue.length === 1 ? '' : 's'} to check` : undefined}>
         <Table head={['Person', 'Check', 'Details', 'File', 'Sent', '']} empty={data ? 'Nothing to review.' : 'Loading'}
           rows={queue.map(({ u, c, item }) => [
             <span key="n"><span className="block font-medium">{u.name}</span><span className="text-xs text-muted-foreground">{roleName(u)}</span></span>,
-            checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <span key="f" className="font-mono text-xs">{item.file}</span>, shortDate(item.updatedAt),
+            checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <a key="f" className="text-sm underline" href={`/api/verification-documents?id=${encodeURIComponent(item.file ?? '')}`}>Download document</a>, shortDate(item.updatedAt),
             <span key="a" className="flex gap-1.5">
               <SmallButton disabled={busy} onClick={() => run({ type: 'reviewCheck', userId: u.id, check: c, approve: true }, { confirm: { title: 'Approve this check?', text: `${u.name}: ${checkDefs[c].label}.\nApprove it only when you have seen the document and it matches this person.`, button: 'Approve check' } })}>Approve</SmallButton>
               <SmallButton variant="outline" disabled={busy} onClick={() => { setNote(''); setRejecting({ userId: u.id, check: c, name: u.name }); }}>Reject</SmallButton>

@@ -1,0 +1,35 @@
+import { currentUser } from '@/lib/session';
+import { requiredChecks } from '@/lib/verification';
+import { savePhoto } from '@/lib/photo-store';
+import { find, read } from '@/lib/db';
+
+const MAX = 10 * 1024 * 1024;
+
+export async function POST(request: Request) {
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return Response.json({ error: 'Request not allowed' }, { status: 403 });
+  const user = await currentUser();
+  if (!user) return Response.json({ error: 'Please sign in first.' }, { status: 401 });
+  if (Number(request.headers.get('content-length')) > MAX + 20_000) return Response.json({ error: 'This file is larger than 10 MB.' }, { status: 413 });
+  const form = await request.formData().catch(() => null);
+  const file = form?.get('file'), check = String(form?.get('check') ?? '');
+  if (!(file instanceof Blob) || !requiredChecks(user).includes(check as never)) return Response.json({ error: 'Choose a document for a required verification check.' }, { status: 400 });
+  if (!file.size || file.size > MAX) return Response.json({ error: 'This file is larger than 10 MB.' }, { status: 413 });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'jpg' : new TextDecoder('latin1').decode(bytes.slice(0, 5)) === '%PDF-' ? 'pdf' : null;
+  if (!type) return Response.json({ error: 'Use a JPG photo or PDF document.' }, { status: 400 });
+  const id = crypto.randomUUID().replaceAll('-', '');
+  try { await savePhoto(id, bytes); } catch (e) { console.error('Verification document was not saved', e); return Response.json({ error: 'We could not save your document. Please try again.' }, { status: 500 }); }
+  return Response.json({ id, name: file.name.slice(0, 200), type });
+}
+
+export async function GET(request: Request) {
+  const user = await currentUser();
+  const id = new URL(request.url).searchParams.get('id') ?? '';
+  if (!user || !/^[0-9a-f]{32}$/.test(id)) return new Response('Not found', { status: 404 });
+  const [users] = await read(find('users'));
+  const record = users.find(u => u.verification && Object.values(u.verification).some(c => c?.file === id));
+  if (!record || (record.id !== user.id && user.role !== 'admin')) return new Response('Not found', { status: 404 });
+  const bytes = await (await import('@/lib/photo-store')).loadPhoto(id);
+  if (!bytes) return new Response('Not found', { status: 404 });
+  return new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
+}
