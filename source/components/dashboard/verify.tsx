@@ -140,7 +140,7 @@ export function VerificationQueue() {
         <Table head={['Person', 'Check', 'Details', 'File', 'Sent', '']} empty={data ? 'Nothing to review.' : 'Loading'}
           rows={queue.map(({ u, c, item }) => [
             <span key="n"><span className="block font-medium">{u.name}</span><span className="text-xs text-muted-foreground">{roleName(u)}</span></span>,
-            checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <a key="f" className="text-sm underline" href={`/api/verification-documents?id=${encodeURIComponent(item.file ?? '')}`}>Download document</a>, shortDate(item.updatedAt),
+            checkDefs[c].label, <span key="d" className="text-muted-foreground">{item.details}</span>, <details key="f" className="min-w-48"><summary className="cursor-pointer text-sm font-medium underline">View document</summary><iframe className="mt-2 h-80 w-64 rounded-lg border border-border bg-white" title={`${u.name} — ${checkDefs[c].label}`} src={`/api/verification-documents?id=${encodeURIComponent(item.file ?? '')}`} /></details>, shortDate(item.updatedAt),
             <span key="a" className="flex gap-1.5">
               <SmallButton disabled={busy} onClick={() => run({ type: 'reviewCheck', userId: u.id, check: c, approve: true }, { confirm: { title: 'Approve this check?', text: `${u.name}: ${checkDefs[c].label}.\nApprove it only when you have seen the document and it matches this person.`, button: 'Approve check' } })}>Approve</SmallButton>
               <SmallButton variant="outline" disabled={busy} onClick={() => { setNote(''); setRejecting({ userId: u.id, check: c, name: u.name }); }}>Reject</SmallButton>

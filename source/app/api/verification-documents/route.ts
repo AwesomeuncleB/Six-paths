@@ -1,4 +1,5 @@
 import { currentUser } from '@/lib/session';
+import { canOpen } from '@/lib/access';
 import { requiredChecks } from '@/lib/verification';
 import { loadVerificationDocument, saveVerificationDocument } from '@/lib/photo-store';
 import { find, read, tursoConfig } from '@/lib/db';
@@ -29,8 +30,11 @@ export async function GET(request: Request) {
   if (!user || !/^[0-9a-f]{32}$/.test(id)) return new Response('Not found', { status: 404 });
   const [users] = await read(find('users'));
   const record = users.find(u => u.verification && Object.values(u.verification).some(c => c?.file === id));
-  if (!record || (record.id !== user.id && user.role !== 'admin')) return new Response('Not found', { status: 404 });
+  if (!record || (record.id !== user.id && !canOpen(user, 'verification'))) return new Response('Not found', { status: 404 });
   const bytes = await loadVerificationDocument(id);
   if (!bytes) return new Response('Not found', { status: 404 });
-  return new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
+  const pdf = new TextDecoder('latin1').decode(bytes.slice(0, 5)) === '%PDF-';
+  const jpg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (!pdf && !jpg) return new Response('Not found', { status: 404 });
+  return new Response(bytes, { headers: { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
 }
