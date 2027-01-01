@@ -32,6 +32,30 @@ export async function loadPhoto(id: string): Promise<Uint8Array<ArrayBuffer> | n
   return data ? new Uint8Array(Buffer.from(String(data), 'base64')) : null;
 }
 
+/** Verification files are split into small rows so 10 MB uploads fit Turso's per-row limits. */
+const DOCUMENT_PART = 192_000;
+export async function saveVerificationDocument(id: string, bytes: Uint8Array) {
+  if (!tursoConfig()) {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(path.join(DIR, id), bytes);
+    return;
+  }
+  await sql({ sql: 'CREATE TABLE IF NOT EXISTS verification_documents (id TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (id, part))', args: [] });
+  const encoded = Buffer.from(bytes).toString('base64');
+  const inserts = [];
+  for (let offset = 0, part = 0; offset < encoded.length; offset += DOCUMENT_PART, part++) {
+    inserts.push({ sql: 'INSERT INTO verification_documents (id, part, data) VALUES (?, ?, ?)', args: [id, part, encoded.slice(offset, offset + DOCUMENT_PART)] });
+  }
+  await sql(...inserts);
+}
+
+export async function loadVerificationDocument(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!tursoConfig()) return loadPhoto(id);
+  const found = await sql({ sql: 'SELECT data FROM verification_documents WHERE id = ? ORDER BY part', args: [id] }).catch(e => { if (noTable(e)) return []; throw e; });
+  const parts = found?.[0]?.rows.map(row => String(row[0])) ?? [];
+  return parts.length ? new Uint8Array(Buffer.from(parts.join(''), 'base64')) : null;
+}
+
 export async function removeFile(id: string) {
   if (tursoConfig()) await sql({ sql: 'DELETE FROM photos WHERE id = ?', args: [id] });
   else fs.rmSync(path.join(DIR, id), { force: true });
