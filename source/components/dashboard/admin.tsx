@@ -129,9 +129,10 @@ export function AdminDashboard({ view }: { view: AdminView }) {
 
       {tab === 'settings' && (
         <Panel title="Commission and fees" description="Changes apply to new deals only.">
-          <form className="grid max-w-xl gap-4 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); run({ type: 'settings', commissionTotal: settings.commissionTotal, agentShare: settings.agentShare, repairFee: settings.repairFee, tiers: settings.tiers.map(t => ({ id: t.id, price: t.price, limit: t.limit })) }, { confirm: { title: 'Save these settings?', text: `Commission: ${settings.commissionTotal}%, of which the agent gets ${settings.agentShare}%.\nRepair fee: ${settings.repairFee}%.\n${settings.tiers.map(t => `${t.name}: ${money(t.price)} for ${t.limit} listings.`).join('\n')}\n\nThey apply to every new deal and payment.`, button: 'Save settings' } }); }}>
+          <form className="grid max-w-xl gap-4 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); run({ type: 'settings', commissionTotal: settings.commissionTotal, agentShare: settings.agentShare, ownerCommission: settings.ownerCommission ?? 5, repairFee: settings.repairFee, tiers: settings.tiers.map(t => ({ id: t.id, price: t.price, limit: t.limit })) }, { confirm: { title: 'Save these settings?', text: `Commission: ${settings.commissionTotal}%, agent share ${settings.agentShare}%, owner commission ${settings.ownerCommission ?? 5}%.\nRepair fee: ${settings.repairFee}%.\n${settings.tiers.map(t => `${t.name}: ${money(t.price)} for ${t.limit} listings.`).join('\n')}\n\nThey apply to every new deal and payment.`, button: 'Save settings' } }); }}>
             <label className={labelClass}>Total commission (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.commissionTotal} onChange={e => setSettings({ ...settings, commissionTotal: Number(e.target.value) })} /></label>
             <label className={labelClass}>Agent&apos;s share (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.agentShare} onChange={e => setSettings({ ...settings, agentShare: Number(e.target.value) })} /></label>
+            <label className={labelClass}>Owner commission (%)<input type="number" min={0} max={50} step={0.5} className={fieldClass} value={settings.ownerCommission ?? 5} onChange={e => setSettings({ ...settings, ownerCommission: Number(e.target.value) })} /></label>
             <label className={labelClass}>Repair fee (%)<input type="number" min={0} max={100} step={0.5} className={fieldClass} value={settings.repairFee} onChange={e => setSettings({ ...settings, repairFee: Number(e.target.value) })} /></label>
             <fieldset className="sm:col-span-3">
               <legend className={labelClass}>Monthly plans for agents and owners</legend>
@@ -150,7 +151,7 @@ export function AdminDashboard({ view }: { view: AdminView }) {
             </fieldset>
             <div className="rounded-xl bg-muted p-4 text-sm sm:col-span-3">
               <p><strong>Monthly plans:</strong> listers pay a fixed price and keep the full {settings.commissionTotal}%. A new price applies to the next payment.</p>
-              <p><strong>No monthly plan:</strong> agents list without a limit, and owners have one active listing. An agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%.</p>
+              <p><strong>No monthly plan:</strong> agents list without a limit, and owners have one active listing. An agent gets {settings.agentShare}%, Six Paths gets {Math.max(0, settings.commissionTotal - settings.agentShare)}%. Owners pay Six Paths {settings.ownerCommission ?? 5}% per deal.</p>
               <p><strong>Deals Six Paths handles directly:</strong> Six Paths gets {settings.commissionTotal}%.</p>
               <p><strong>Repairs:</strong> Six Paths keeps {settings.repairFee}% of each job fee (structure still to be decided).</p>
             </div>

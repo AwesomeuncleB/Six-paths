@@ -14,5 +14,5 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   if (await currentUser()) redirect(safeNext(typeof next === 'string' ? next : null));
   const [[meta]] = await read(find('meta'));
   const { commissionTotal: total } = meta.settings;
-  return <Suspense><SignUpForm plans={{ tiers: tiersOf(meta.settings), total, share: total - listerShare(meta.settings, 'percentage') }} /></Suspense>;
+  return <Suspense><SignUpForm plans={{ tiers: tiersOf(meta.settings), total, share: total - listerShare(meta.settings, 'percentage'), ownerFee: meta.settings.ownerCommission ?? 5 }} /></Suspense>;
 }

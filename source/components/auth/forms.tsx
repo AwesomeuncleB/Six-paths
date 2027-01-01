@@ -172,7 +172,7 @@ const roles = [
 export const trades = ['Plumbing', 'Electrical', 'Painting & finishing', 'Carpentry', 'General repairs'];
 
 /** What agents and owners can choose. `share` is what Six Paths keeps of a deal without a monthly plan, in percent. */
-export type PlanChoice = { tiers: Tier[]; share: number; total: number };
+export type PlanChoice = { tiers: Tier[]; share: number; total: number; ownerFee?: number };
 
 export function SignUpForm({ plans }: { plans: PlanChoice }) {
   const router = useRouter();
@@ -230,7 +230,7 @@ export function SignUpForm({ plans }: { plans: PlanChoice }) {
           <fieldset>
             <legend className={label}>Your plan</legend>
             <div className="mt-2 grid gap-2">
-              {[{ id: 'free' as const, title: f.role === 'agent' ? 'Commission' : 'Free', price: money(0), text: f.role === 'agent' ? `No limit on listings. You earn ${plans.total - plans.share}% of each deal, and Six Paths keeps ${plans.share}%.` : `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.share}% of each deal.` },
+              {[{ id: 'free' as const, title: f.role === 'agent' ? 'Commission' : 'Free', price: money(0), text: f.role === 'agent' ? `No limit on listings. You earn ${plans.total - plans.share}% of each deal, and Six Paths keeps ${plans.share}%.` : `${FREE_LISTINGS} active listing. Six Paths keeps ${plans.ownerFee ?? 5}% of each deal.` },
                 ...plans.tiers.map(t => ({ id: t.id, title: t.name, price: `${money(t.price)} / month`, text: `Up to ${t.limit} active listings. ${f.role === 'owner' ? 'Six Paths takes no commission.' : `You keep the full ${plans.total}% commission.`}` }))].map(o => (
                 <label key={o.id} className="flex cursor-pointer items-start gap-3 rounded-card border border-line-input bg-surface p-3 text-sm transition-colors hover:border-text has-checked:border-text has-checked:bg-cream-2 has-checked:ring-1 has-checked:ring-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-dark">
                   <input type="radio" name="plan" className="mt-0.5 size-5 shrink-0 accent-ink outline-none" checked={plan === o.id} onChange={() => { setPlan(o.id); setError(''); }} />

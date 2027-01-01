@@ -17,7 +17,7 @@ const id = () => crypto.randomUUID().slice(0, 12);
 
 /** The part of a deal that does not go to the owner, in percent. An owner who lists their own property pays only the share of Six Paths. */
 export const ownerPays = (s: Settings, lister: Pick<User, 'lister' | 'subscription'> | null | undefined) =>
-  lister?.lister === 'owner' ? s.commissionTotal - listerShare(s, planNow(lister)) : s.commissionTotal;
+  lister?.lister === 'owner' ? (planNow(lister) === 'monthly' ? 0 : Math.min(s.ownerCommission ?? 2, 50)) : s.commissionTotal;
 
 export const stayReady = (checkIn: string) => new Date(new Date(checkIn).getTime() + DAY).toISOString();
 

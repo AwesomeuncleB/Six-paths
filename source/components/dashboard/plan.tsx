@@ -54,6 +54,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
   const business = tiersOf(settings)[2], owner = isOwner(user);
   const current = tierNow(settings, user);
   const share = listerShare(settings, 'percentage');
+  const fee = owner ? settings.ownerCommission ?? 5 : settings.commissionTotal - share;
   const card = (on: boolean) => `flex flex-col rounded-xl border p-5 ${on ? 'border-gold ring-1 ring-gold' : 'border-border'}`;
   const now = <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-emerald-800"><CheckCircle2 className="size-3.5" />Your plan</span>;
 
@@ -65,7 +66,7 @@ export function PlanPanel({ view }: { view: AgentView }) {
         <div className={card(!current)}>
           <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{owner ? 'Free' : 'Commission'}</h3>{!current && now}</div>
           <p className="tabular mt-2 text-2xl font-semibold">{money(0)} <span className="text-sm font-normal text-muted-foreground">/ month</span></p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>{owner ? `${FREE_LISTINGS} active listing.` : 'No limit on listings.'}</li><li>Six Paths keeps {settings.commissionTotal - share}% of each deal, and you keep {owner ? 100 - (settings.commissionTotal - share) : share}%.</li><li>You pay only when a deal closes.</li></ul>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm"><li>{owner ? `${FREE_LISTINGS} active listing.` : 'No limit on listings.'}</li><li>Six Paths keeps {fee}% of each deal, and you keep {100 - fee}%.</li><li>You pay only when a deal closes.</li></ul>
         </div>
         <h3 className="mt-6 font-semibold">Monthly plans</h3>
         <p className="text-sm text-muted-foreground">You pay for the month first. {owner ? 'Six Paths then takes no commission on your deals.' : `You keep the full ${settings.commissionTotal}% commission on every deal.`}</p>

@@ -284,6 +284,8 @@ export type Settings = {
   commissionTotal: number;
   /** Agent's share when the listing is under an agent, in percent of deal value. */
   agentShare: number;
+  /** Six Paths' commission on owner-listed deals, independent of agent commission. */
+  ownerCommission?: number;
   /** Six Paths' fee on repair jobs, in percent. Structure still to be decided. */
   repairFee: number;
   /** Where customers send bank transfers. Not set: transfers are closed. */

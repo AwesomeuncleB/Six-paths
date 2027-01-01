@@ -10,7 +10,7 @@ import { hashPassword } from './auth';
 import { limit } from './limit';
 import { mask } from './lifecycle';
 import { isListed } from './market';
-import { accountText, owe, payeeOf, stayReady } from './owed';
+import { accountText, owe, ownerPays, payeeOf, stayReady } from './owed';
 import { MAX_PHOTOS, photoId } from './photos';
 import { seal, unseal } from './private';
 import { AppError } from './store';
@@ -80,7 +80,7 @@ export const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('payOwner'), id }),
   z.object({ type: z.literal('returnDeposit'), id, back: z.number().int().min(0).max(1e10), reason: z.string().trim().max(300).optional() }),
   z.object({ type: z.literal('bankAccount'), bank: text(60), name: text(100), number: z.string().trim().regex(/^\d{10}$/) }),
-  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
+  z.object({ type: z.literal('settings'), commissionTotal: z.number().min(0).max(50), agentShare: z.number().min(0).max(50), ownerCommission: z.number().min(0).max(50), repairFee: z.number().min(0).max(100), tiers: z.array(z.object({ id: z.enum(tierIds), price: z.number().int().min(1000).max(50_000_000), limit: z.number().int().min(1).max(10_000) })).length(3) }),
   z.object({ type: z.literal('enterprisePlan'), id, limit: z.number().int().min(1).max(10_000), months: z.number().int().min(1).max(12), amount: z.number().min(1000).max(1e9) }),
   z.object({ type: z.literal('payPlan'), tier: z.enum(tierIds), amount: z.number().int().positive(), method: method.exclude(['wallet']) }),
 ]);
@@ -168,7 +168,7 @@ function addCommission(s: Store, l: Listing, deal: string, value: number, status
   const own = lister?.lister === 'owner', agentAmount = own ? 0 : Math.round((value * agentPct) / 100);
   s.commissions.unshift({
     id: uid(), agentId: l.agentId, listingId: l.id, deal, dealValue: value,
-    agentAmount, companyAmount: Math.round((value * (commissionTotal - agentPct)) / 100),
+    agentAmount, companyAmount: Math.round((value * (own ? ownerPays(s.settings, lister) : commissionTotal - agentPct)) / 100),
     status: own && status === 'Due' ? 'Paid' : status, date: nowIso(),
   });
   if (l.agentId && !own) notify(s, l.agentId, `New ${status === 'Due' ? '' : 'pending '}commission of ${money(agentAmount)} on ${l.title}.`);
@@ -727,7 +727,7 @@ async function perform(s: Store, userId: string | null, a: Action, pay?: Pay): P
       if (a.agentShare > a.commissionTotal) fail("The agent's share cannot be more than the total commission.");
       const byId = tierIds.map(t => a.tiers.find(x => x.id === t) ?? fail('Enter a price and a limit for each plan.'));
       if (byId.some((t, i) => i && (t.price <= byId[i - 1].price || t.limit <= byId[i - 1].limit))) fail('Each plan must cost more and hold more listings than the one before it.');
-      s.settings = { ...s.settings, commissionTotal: a.commissionTotal, agentShare: a.agentShare, repairFee: a.repairFee, tiers: byId };
+      s.settings = { ...s.settings, commissionTotal: a.commissionTotal, agentShare: a.agentShare, ownerCommission: a.ownerCommission, repairFee: a.repairFee, tiers: byId };
       return { message: 'Settings saved. They apply to new deals.' };
     }
   }
